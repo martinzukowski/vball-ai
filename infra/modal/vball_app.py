@@ -41,6 +41,7 @@ secret = modal.Secret.from_name("vball")
 cache = modal.Volume.from_name("vball-cache", create_if_missing=True)  # DINOv2 weights
 # Training data for experiments / retraining: data/features/*.npz + ml/references/*.json
 data = modal.Volume.from_name("vball-data", create_if_missing=True)
+state = modal.Dict.from_name("vball-state", create_if_missing=True)  # e.g. last retrain time
 
 
 def with_source(image: modal.Image) -> modal.Image:
@@ -115,7 +116,41 @@ def start_workers() -> dict[str, Any]:
     if waiting.get("analyze") and "analyze" not in running:
         gpu_worker.spawn()
         started.append("gpu")
+    if needs_retrain():
+        retrain.spawn()
+        started.append("retrain")
     return {"waiting": waiting, "started": started}
+
+
+def needs_retrain() -> bool:
+    """A reference cut attached since the production model was promoted and since the last
+    retraining attempt (promoted or not), so each new reference triggers one attempt."""
+    from sqlalchemy import create_engine, text
+
+    from vball_core.settings import get_settings
+
+    engine = create_engine(get_settings().database_dsn(), pool_size=1)
+    try:
+        with engine.connect() as c:
+            newest = c.execute(
+                text(
+                    "SELECT max(created_at) FROM rally_label_sets "
+                    "WHERE rallies->0->>'source' LIKE 'reference:%'"
+                )
+            ).scalar()
+            promoted = c.execute(
+                text(
+                    "SELECT max(promoted_at) FROM model_versions "
+                    "WHERE task = 'rally' AND status = 'production'"
+                )
+            ).scalar()
+    finally:
+        engine.dispose()
+    if newest is None:
+        return False
+    last = state.get("last_retrain_at")
+    marks = [t.timestamp() for t in (promoted,) if t is not None] + ([last] if last else [])
+    return newest.timestamp() > max(marks, default=0.0)
 
 
 def _run_worker(kinds: list[str], worker_id: str) -> int:
@@ -212,3 +247,66 @@ def experiments(specs: str) -> None:
         with log.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
         print(summary(row), flush=True)
+
+
+@app.function(
+    image=worker_image,
+    secrets=[secret],
+    volumes={"/data": data},
+    gpu="T4",
+    timeout=2 * 3600,
+    max_containers=1,
+)
+def retrain(publish: bool = True) -> dict[str, Any]:
+    """Retrain on every labelled match (original matches on the volume + reference cuts
+    attached on the site), publish only if not worse on the test match, then re-cut videos."""
+    import os
+    import time
+
+    os.environ["VBALL_ML_ROOT"] = "/data"
+    if publish:
+        state["last_retrain_at"] = time.time()
+    from vball_ml.retrain import default_version
+    from vball_ml.retrain import retrain as run
+
+    result = run(default_version(), publish=publish)
+    if result["promoted"]:  # only when publish=True
+        recut_all()
+        start_workers()
+    return result
+
+
+def recut_all() -> None:
+    """Queue rally analysis for every ready video with the new production model (saved model
+    inputs are reused, so this takes seconds per video on the GPU)."""
+    from sqlalchemy import create_engine, select
+
+    from vball_core import jobs, pipelines
+    from vball_core.db.enums import JobKind, VideoStatus
+    from vball_core.db.models import Video
+    from vball_core.settings import get_settings
+
+    engine = create_engine(get_settings().database_dsn(), pool_size=1)
+    try:
+        with engine.begin() as c:
+            for v in c.execute(
+                select(Video.id, Video.owner_id, Video.play_area).where(
+                    Video.status == VideoStatus.READY
+                )
+            ):
+                jobs.enqueue(
+                    c,
+                    video_id=v.id,
+                    owner_id=v.owner_id,
+                    kind=JobKind.ANALYZE,
+                    pipeline_version=pipelines.RALLY_HEURISTIC,
+                    params={"sensitivity": 0, "play_area": v.play_area, "recut": time_tag()},
+                )
+    finally:
+        engine.dispose()
+
+
+def time_tag() -> str:
+    import time
+
+    return str(int(time.time()))
