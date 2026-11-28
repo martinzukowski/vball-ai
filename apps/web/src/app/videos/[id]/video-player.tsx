@@ -69,6 +69,18 @@ export function VideoPlayer() {
   const [tab, setTab] = useState<Tab>("all");
   const [ralliesOnly, setRalliesOnly] = useState(true);
   const [now, setNow] = useState(0);
+  // Native controls only when the viewer is interacting or paused, so the jumps over dead time
+  // don't flash the control bar as if someone clicked.
+  const [showControls, setShowControls] = useState(true);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const nudgeControls = useCallback(() => {
+    setShowControls(true);
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => {
+      if (!videoRef.current?.paused) setShowControls(false);
+    }, 2500);
+  }, []);
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
   const { stars, toggle } = useStars(id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -189,8 +201,15 @@ export function VideoPlayer() {
             <video
               ref={videoRef}
               src={src}
-              controls
+              controls={showControls}
               playsInline
+              onPlay={nudgeControls}
+              onPause={() => {
+                clearTimeout(hideTimer.current);
+                setShowControls(true);
+              }}
+              onPointerMove={nudgeControls}
+              onPointerDown={nudgeControls}
               preload="metadata"
               poster={video.poster_url ?? undefined}
               onTimeUpdate={onTime}
