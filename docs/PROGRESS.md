@@ -363,7 +363,7 @@ GitHub; not yet timed on Modal). Parallel GitHub helpers (embed.yml) are now unu
 phone upload end to end through Modal; docs/DEPLOY.md still describes the GitHub worker.
 Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
 
-### Step 2 start: reference cuts on the site, 5-match model (2026-11-28) — RESUME HERE
+### Step 2 start: reference cuts on the site, 5-match model (2026-11-28)
 - New match HJSC "Adam vs Caspian G2S1" (Court 3, 42 rallies; cloud video 19d09227…). Model
   2026-11-27.2 scored **0.965** on it unseen. Features in data/features/hjsc3.full.npz.
 - Held-out experiments now run on Modal GPUs in parallel:
@@ -385,6 +385,27 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   volume data, train on Modal GPU, LOVO/test gate, publish), then ball tracking (M16).
 - Laptop quirk: from the owner's terminal `uv run python` fails ("No Python at ..."); give
   SQL for Supabase's SQL editor instead of alembic commands.
+
+### Cloud retraining, player controls, ball-tracker R&D (2026-11-28) — RESUME HERE
+- **Retraining from the site** (`vball_ml.retrain`, Modal `retrain`): original matches (volume
+  `vball-data`, list = production recipe) + every site video with a reference cut and saved
+  features (cloud copies of originals mapped in `data/cloud_links.json`, also on the volume).
+  Leave-one-match-out per match; candidate vs production on the Harry Xu test; publishes if it
+  has new data and is not worse (tol 0.005), then re-cuts all videos. Auto-starts from
+  `start_workers` when a reference label set is newer than the production promotion and the
+  last attempt (Modal Dict `vball-state`). Dry run: reproduced 0.886, declined (nothing new).
+- **Player**: custom controls + own fullscreen (`rally-video.tsx`); browser controls never
+  used (Edge ignored hidden controls in fullscreen). Rallies shaded on the seek bar. Owner
+  confirmed fullscreen is clean.
+- **Ball tracking R&D** (for stats, M16): VballNet (beach) 6% of rally frames on HJSC indoor
+  footage → removed. **WASB** (indoor SFU volleyball weights, code MIT, weights terms unstated;
+  in data/vendor + data/models/ball, not in git): 19% on the whole frame, **42% with 6 tiles
+  of the 1080p original** (24% in dead time; smooth paths). Prior art: volleyball-stats uses
+  WASB + YOLO/BoT-SORT + rules (~90% touches, needs a high sideline 4K camera); a project
+  fine-tuned WASB on gym footage to F1 0.94. Plan: run tracking at ingest on the original
+  (tiled), fine-tune on own gyms with tracker-proposed labels; players with RF-DETR (Apache)
+  + BoT-SORT; then the name-picking grid (M20) and per-player touch reels (owner's request).
+- Laptop disk: Docker's vhdx compacted 233 GB → 26.5 GB (C: 220 GB free).
 
 ## Decisions to remember
 
