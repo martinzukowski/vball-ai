@@ -928,3 +928,24 @@ async def attach_reference(
     await db.commit()
     await wake()
     return await get_rallies(video_id, user, db)
+
+
+class BallTrackUrl(BaseModel):
+    url: str  # presigned link to the ball path JSON {version, fps, x: [...], y: [...]}
+
+
+@router.get("/{video_id}/ball", response_model=BallTrackUrl, operation_id="getBallTrack")
+async def get_ball_track(
+    video_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage
+) -> BallTrackUrl:
+    """The ball path of the active analysis (positions in thousandths of the frame per frame at
+    `fps`, null where the ball wasn't seen); 404 when the video has none."""
+    video = await load_owned(db, user, video_id)
+    params = await db.scalar(
+        select(AnalysisRun.params).where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
+    )
+    await db.commit()  # release the row lock taken by load_owned
+    key = (params or {}).get("ball_key")
+    if not key:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no ball path for this video")
+    return BallTrackUrl(url=await to_thread.run_sync(storage.presign_get, str(key), 3600, None))

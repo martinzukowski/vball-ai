@@ -128,8 +128,8 @@ def run_ingest(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> J
         )
 
     def delete_original() -> None:
-        if settings.keep_originals:
-            return
+        if settings.keep_originals or settings.ball_tracking:
+            return  # ball tracking needs the original; the analysis job deletes it afterwards
         try:
             storage.delete(video.original_key)
             with ctx.engine.begin() as conn:

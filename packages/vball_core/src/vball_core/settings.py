@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     # keep_originals is set, to stay inside the storage free tier.
     proxy_height: int = Field(default=720, ge=240, le=2160)
     keep_originals: bool = False
+    # Ball tracking (WASB on the full-resolution original) during rally analysis. When on,
+    # ingest leaves the original for the analysis job, which deletes it after tracking.
+    ball_tracking: bool = False
+    ball_model_key: str = "models/ball/wasb_volleyball_best.pth.tar"
     max_video_duration_s: int = Field(default=4 * 3600, gt=0)
     worker_poll_interval_s: float = Field(default=3.0, gt=0)
     worker_scratch_dir: str | None = None

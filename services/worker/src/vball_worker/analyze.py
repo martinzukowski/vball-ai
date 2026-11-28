@@ -13,9 +13,11 @@ import hashlib
 import json
 import tempfile
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from sqlalchemy import Connection, insert, select, update
 from sqlalchemy.orm import Session
 
@@ -82,6 +84,62 @@ def reusable_features(ctx: JobContext, video_id: Any, play_area: Any) -> str | N
         if same_extractor and params.get("play_area") == play_area:
             return str(key)
     return None
+
+
+_BALL_NET: dict[str, Any] = {}  # storage key -> loaded WASB model
+
+
+def previous_ball_key(ctx: JobContext, video_id: Any) -> str | None:
+    """Ball path from an earlier analysis (re-analysis after the original was deleted)."""
+    with ctx.engine.connect() as conn:
+        rows = conn.execute(
+            select(AnalysisRun.params)
+            .where(AnalysisRun.video_id == video_id)
+            .order_by(AnalysisRun.created_at.desc())
+        ).all()
+    for (params,) in rows:
+        if (params or {}).get("ball_key"):
+            return str(params["ball_key"])
+    return None
+
+
+def track_ball(
+    ctx: JobContext,
+    settings: Settings,
+    storage: ObjectStorage,
+    original_key: str,
+    work: Path,
+    duration: float,
+    out_key: str,
+) -> str | None:
+    """Run WASB on the full-resolution original and store the ball path as JSON. Failures are
+    logged, not raised: rallies are the main result, the ball path is extra."""
+    try:
+        from vball_ml.ball import FPS, load_wasb, to_json, track
+
+        if settings.ball_model_key not in _BALL_NET:
+            weights = work / "wasb.pth.tar"
+            storage.download(settings.ball_model_key, str(weights))
+            _BALL_NET[settings.ball_model_key] = load_wasb(weights)
+        original = work / "original"
+        with ctx.stage("download_original"):
+            storage.download(original_key, str(original))
+        with ctx.stage("ball"):
+            result = track(
+                original,
+                _BALL_NET[settings.ball_model_key],
+                on_progress=lambda p: ctx.progress(0.86 + 0.1 * p),
+                expected_frames=int(duration * FPS),
+            )
+        path = work / "ball.json"
+        path.write_text(json.dumps(to_json(result), separators=(",", ":")))
+        storage.upload(str(path), out_key, "application/json")
+        seen = float((~np.isnan(result["x"])).mean()) if len(result["x"]) else 0.0
+        log.info("ball_tracked", frames=len(result["x"]), seen=round(seen, 3))
+        return out_key
+    except Exception as exc:
+        log.error("ball_tracking_failed", error=type(exc).__name__, detail=str(exc)[:300])
+        return None
 
 
 def learned_rallies(
@@ -189,6 +247,19 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
             except Exception as exc:  # keep the user's video usable: fall back to the heuristic
                 fallback_reason = f"learned model failed: {type(exc).__name__}"
                 log.error("learned_model_failed", error=type(exc).__name__, detail=str(exc)[:300])
+        ball_key: str | None = None
+        track_original = settings.ball_tracking and video.original_deleted_at is None
+        if track_original:
+            ball_key = track_ball(
+                ctx,
+                settings,
+                storage,
+                video.original_key,
+                work,
+                duration,
+                f"artifacts/{video.owner_id}/{video.id}/{run_id}/ball.json",
+            )
+        ball_key = ball_key or previous_ball_key(ctx, video.id)
         if learned is None:
             with ctx.stage("features"):
                 feats = extract_features(
@@ -249,6 +320,8 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
         }
         cams = feats.cams
 
+    params["ball_key"] = ball_key
+
     def finalize(conn: Connection) -> None:
         conn.execute(
             update(AnalysisRun)
@@ -305,4 +378,19 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
         if rows:
             conn.execute(insert(Rally), rows)
 
-    return JobResult(finalize=finalize)
+    def delete_original() -> None:
+        if not track_original or settings.keep_originals:
+            return
+        try:
+            storage.delete(video.original_key)
+            with ctx.engine.begin() as conn:
+                conn.execute(
+                    update(Video)
+                    .where(Video.id == video.id)
+                    .values(original_deleted_at=datetime.now(UTC))
+                )
+            log.info("original_deleted", video_id=str(video.id))
+        except Exception as exc:  # the proxy is safe; the original just stays (counts storage)
+            log.warning("original_delete_failed", video_id=str(video.id), error=type(exc).__name__)
+
+    return JobResult(finalize=finalize, after_commit=delete_original)

@@ -10,7 +10,7 @@ import { formatDuration } from "@/lib/format";
 
 import { ReferenceCard } from "./reference-card";
 import { HighlightsPanel } from "./highlights-panel";
-import { RallyVideo } from "./rally-video";
+import { type BallTrack, RallyVideo } from "./rally-video";
 import { ReferenceAttach } from "./reference-attach";
 
 type Video = components["schemas"]["VideoOut"];
@@ -71,6 +71,24 @@ export function VideoPlayer() {
   const [ralliesOnly, setRalliesOnly] = useState(true);
   const [now, setNow] = useState(0);
   const { stars, toggle } = useStars(id);
+  const [ball, setBall] = useState<BallTrack | null>(null);
+  const [showBall, setShowBall] = useState(false);
+
+  // Ball path (if this video has one): fetched once; the toggle only shows/hides it.
+  useEffect(() => {
+    let stale = false;
+    void (async () => {
+      const r = await authedApi().GET("/videos/{video_id}/ball", {
+        params: { path: { video_id: id } },
+      });
+      if (!r.data || stale) return;
+      const res = await fetch(r.data.url);
+      if (res.ok && !stale) setBall((await res.json()) as BallTrack);
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [id, data?.analysis?.run_id]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -178,6 +196,16 @@ export function VideoPlayer() {
           />
           Skip dead time
         </label>
+        {ball && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showBall}
+              onChange={(e) => setShowBall(e.target.checked)}
+            />
+            Show ball
+          </label>
+        )}
         <Link href="/videos" className="text-sm text-slate-500 hover:underline">
           All videos
         </Link>
@@ -193,6 +221,7 @@ export function VideoPlayer() {
               poster={video.poster_url ?? undefined}
               rallies={rallies}
               onTimeUpdate={onTime}
+              ball={showBall ? ball : null}
             />
           ) : (
             <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-slate-900 text-slate-400">

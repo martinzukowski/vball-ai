@@ -67,6 +67,19 @@
         "title": "AnalyzeIn",
         "type": "object"
       },
+      "BallTrackUrl": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "BallTrackUrl",
+        "type": "object"
+      },
       "CheckResult": {
         "properties": {
           "error": {
@@ -1632,6 +1645,55 @@
           }
         ],
         "summary": "Analyze Video",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{video_id}/ball": {
+      "get": {
+        "description": "The ball path of the active analysis (positions in thousandths of the frame per frame at\n`fps`, null where the ball wasn't seen); 404 when the video has none.",
+        "operationId": "getBallTrack",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BallTrackUrl"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ball Track",
         "tags": [
           "videos"
         ]

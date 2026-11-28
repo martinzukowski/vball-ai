@@ -62,7 +62,14 @@ worker_image = with_source(
     .pip_install_from_requirements(str(ROOT / "infra/modal/requirements-worker.txt"))
     # PyPI's Linux torch wheel is the CUDA build (the repo pins the CPU build for laptops).
     .pip_install("torch==2.15.0")
-    .env({"HF_HOME": "/cache/hf", "VBALL_WORKER_SCRATCH_DIR": "/scratch"})
+    .env(
+        {
+            "HF_HOME": "/cache/hf",
+            "VBALL_WORKER_SCRATCH_DIR": "/scratch",
+            # Ball path (WASB on the original) during analysis; the weights are in storage.
+            "VBALL_BALL_TRACKING": "true",
+        }
+    )
     .run_commands("mkdir -p /scratch")
 )
 
@@ -185,8 +192,8 @@ def cpu_worker() -> int:
     secrets=[secret],
     volumes={"/cache": cache},
     gpu="T4",
-    cpu=2.0,
-    memory=8192,
+    cpu=4.0,  # decoding the 1080p original for ball tracking
+    memory=16384,
     timeout=3600,
     max_containers=1,
 )

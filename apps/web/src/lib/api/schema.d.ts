@@ -150,6 +150,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/videos/{video_id}/ball": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ball Track
+         * @description The ball path of the active analysis (positions in thousandths of the frame per frame at
+         *     `fps`, null where the ball wasn't seen); 404 when the video has none.
+         */
+        get: operations["getBallTrack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/videos/{video_id}/highlights": {
         parameters: {
             query?: never;
@@ -449,6 +470,11 @@ export interface components {
              * @default 0
              */
             sensitivity: number;
+        };
+        /** BallTrackUrl */
+        BallTrackUrl: {
+            /** Url */
+            url: string;
         };
         /** CheckResult */
         CheckResult: {
@@ -1119,6 +1145,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RalliesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getBallTrack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BallTrackUrl"];
                 };
             };
             /** @description Validation Error */
