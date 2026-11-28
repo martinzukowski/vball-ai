@@ -122,12 +122,14 @@ def _tiles() -> list[tuple[int, int]]:
 def track(
     video: Path | str,
     net: torch.nn.Module,
-    batch: int = 16,
+    batch: int = 8,  # clips per pass (x6 tiles); runs in its own job, without DINOv2 on the GPU
     on_progress: Callable[[float], None] | None = None,
     expected_frames: int | None = None,
 ) -> dict[str, Any]:
     """Ball position per frame at FPS. Returns {fps, x, y, score} (x/y normalised, NaN = none)."""
     device = next(net.parameters()).device
+    if device.type == "cuda":
+        torch.cuda.empty_cache()  # release what the rally model left cached
     fw, fh = W * TILE, H * TILE
     offs = _tiles()
     proc = subprocess.Popen(  # noqa: S603

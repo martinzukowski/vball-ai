@@ -524,3 +524,49 @@ def test_reference_cut_of_another_video_is_rejected(
     assert state == "failed"
     assert "doesn't line up" in msg
     assert labels == 0
+
+
+def test_ball_path_added_after_rallies(
+    settings: Settings,
+    engine: Engine,
+    storage: ObjectStorage,
+    tmp_path: Path,
+    fake_embeddings: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With ball tracking on: ingest keeps the original, rallies are saved first, then a
+    ball-only job attaches the path and deletes the original."""
+    import vball_worker.analyze as analyze
+
+    calls: list[str] = []
+
+    def fake_track(ctx: Any, s: Any, st: ObjectStorage, original_key: str, *a: Any) -> str:
+        assert st.object_size(original_key) is not None  # original still there
+        calls.append(original_key)
+        return a[-1]  # out_key
+
+    monkeypatch.setattr(analyze, "track_ball", fake_track)
+    settings.ball_tracking = True
+    w = Worker(settings, engine=engine, storage=storage, worker_id="ball-test")
+    _register_model(engine, storage, tmp_path)
+    try:
+        v = uploaded_video(engine, storage, make_clip(tmp_path / "b.mov", seconds=8))
+        w.run_until_idle()
+        run = _active_run(engine, v["id"])
+        with engine.connect() as c:
+            kinds = c.execute(
+                text("SELECT params FROM processing_jobs WHERE video_id=:v AND kind='analyze'"),
+                {"v": v["id"]},
+            ).all()
+            deleted = c.execute(
+                text("SELECT original_deleted_at IS NOT NULL FROM videos WHERE id=:v"),
+                {"v": v["id"]},
+            ).scalar_one()
+        assert [bool(p.get("ball_only")) for (p,) in kinds] == [False, True]
+        assert len(calls) == 1
+        assert run["params"]["ball_key"].endswith(f"/{run['id']}/ball.json")
+        assert deleted
+        assert storage.object_size(v["key"]) is None
+    finally:
+        with engine.begin() as c:
+            c.execute(text("UPDATE model_versions SET status='retired' WHERE status='production'"))

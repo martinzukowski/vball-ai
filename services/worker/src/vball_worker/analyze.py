@@ -18,11 +18,18 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from sqlalchemy import Connection, insert, select, update
+from sqlalchemy import Connection, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from vball_core import pipelines
-from vball_core.db.enums import CalibrationSource, ModelStatus, ModelTask, RunStatus, VideoStatus
+from vball_core import jobs, pipelines
+from vball_core.db.enums import (
+    CalibrationSource,
+    JobKind,
+    ModelStatus,
+    ModelTask,
+    RunStatus,
+    VideoStatus,
+)
 from vball_core.db.models import AnalysisRun, CameraSegment, ModelVersion, Rally, Video
 from vball_core.logging import get_logger
 from vball_core.settings import Settings
@@ -201,6 +208,8 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
     if video.status != VideoStatus.READY or not video.proxy_key or not video.duration_s:
         raise InvalidMediaError("The video isn't ready for analysis.")
     duration = float(video.duration_s)
+    if ctx.job.params.get("ball_only"):
+        return run_ball_only(ctx, settings, storage, video, duration)
     proxy_key = video.proxy_key
     sensitivity = int(ctx.job.params.get("sensitivity", 0))
     play_area = video.play_area
@@ -247,19 +256,12 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
             except Exception as exc:  # keep the user's video usable: fall back to the heuristic
                 fallback_reason = f"learned model failed: {type(exc).__name__}"
                 log.error("learned_model_failed", error=type(exc).__name__, detail=str(exc)[:300])
-        ball_key: str | None = None
-        track_original = settings.ball_tracking and video.original_deleted_at is None
-        if track_original:
-            ball_key = track_ball(
-                ctx,
-                settings,
-                storage,
-                video.original_key,
-                work,
-                duration,
-                f"artifacts/{video.owner_id}/{video.id}/{run_id}/ball.json",
-            )
-        ball_key = ball_key or previous_ball_key(ctx, video.id)
+        # The ball path is added by a separate "ball only" job (queued below) so rallies don't
+        # wait for it; a re-analysis keeps the path found earlier.
+        ball_key = previous_ball_key(ctx, video.id)
+        track_original = (
+            settings.ball_tracking and video.original_deleted_at is None and ball_key is None
+        )
         if learned is None:
             with ctx.stage("features"):
                 feats = extract_features(
@@ -377,9 +379,54 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
             )
         if rows:
             conn.execute(insert(Rally), rows)
+        if track_original:
+            jobs.enqueue(
+                conn,
+                video_id=video.id,
+                owner_id=video.owner_id,
+                kind=JobKind.ANALYZE,
+                pipeline_version=pipelines.RALLY_HEURISTIC,
+                params={"ball_only": True},
+            )
+
+    return JobResult(finalize=finalize)
+
+
+def run_ball_only(
+    ctx: JobContext, settings: Settings, storage: ObjectStorage, video: Video, duration: float
+) -> JobResult:
+    """Ball path for a video whose rallies are already done: track on the full-resolution
+    original, attach the path to the active analysis, then delete the original."""
+    if video.original_deleted_at is not None:
+        raise InvalidMediaError("The original video is no longer available for ball tracking.")
+    with ctx.engine.connect() as conn:
+        run_id = conn.execute(
+            select(AnalysisRun.id).where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
+        ).scalar()
+    if run_id is None:
+        raise InvalidMediaError("No rally analysis to add the ball path to.")
+    with tempfile.TemporaryDirectory(dir=settings.worker_scratch_dir, prefix="ball-") as tmp:
+        key = track_ball(
+            ctx,
+            settings,
+            storage,
+            video.original_key,
+            Path(tmp),
+            duration,
+            f"artifacts/{video.owner_id}/{video.id}/{run_id}/ball.json",
+        )
+    if key is None:  # keep the original so a later run can try again
+        raise RuntimeError("ball tracking failed")
+
+    def finalize(conn: Connection) -> None:
+        conn.execute(
+            update(AnalysisRun)
+            .where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
+            .values(params=AnalysisRun.params.op("||")(func.jsonb_build_object("ball_key", key)))
+        )
 
     def delete_original() -> None:
-        if not track_original or settings.keep_originals:
+        if settings.keep_originals:
             return
         try:
             storage.delete(video.original_key)
