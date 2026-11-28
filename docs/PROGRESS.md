@@ -347,7 +347,7 @@ share privately with friends. Options next: (a) compute model inputs during inge
 (c) GPU via Modal with a card (setup in git history, commit 8749d4c). If friends get accounts:
 security review of per-owner access first.
 
-### Processing moved to Modal (GPU) (2026-11-28) — RESUME HERE
+### Processing moved to Modal (GPU) (2026-11-28)
 Owner added payment methods to Modal and Backblaze (with caps; B2 download cap raised).
 `infra/modal/vball_app.py`: `wake` endpoint (bearer `VBALL_WORKER_WAKE_TOKEN`) called by the
 API after queuing work, `sweep` every 30 min, `cpu_worker` (ingest/highlight, 4 cores),
@@ -362,6 +362,29 @@ GitHub; not yet timed on Modal). Parallel GitHub helpers (embed.yml) are now unu
 (`VBALL_EMBED_SHARDS` defaults to 1 on Modal) and can be removed later. Not yet done: a fresh
 phone upload end to end through Modal; docs/DEPLOY.md still describes the GitHub worker.
 Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
+
+### Step 2 start: reference cuts on the site, 5-match model (2026-11-28) — RESUME HERE
+- New match HJSC "Adam vs Caspian G2S1" (Court 3, 42 rallies; cloud video 19d09227…). Model
+  2026-11-27.2 scored **0.965** on it unseen. Features in data/features/hjsc3.full.npz.
+- Held-out experiments now run on Modal GPUs in parallel:
+  `modal run infra/modal/vball_app.py::experiments --specs "name:k=v k=v;..."` (data on volume
+  `vball-data`; results appended to ml/experiments/log.jsonl). Harness has `test=` (untouched
+  test matches; harryxu) and `gap_weight` (loss weight on short gaps between rallies).
+- Gap weighting (1/3/6): LOMO 0.968/0.968/0.964, LOVO 0.817/0.823/0.833, Harry Xu
+  0.89/0.86/0.85 → within noise, **not adopted**. With 5 matches the recipe gets 0.968 on new
+  matches from known gyms; unseen gyms ~0.82 → more gyms is the lever.
+- **Production 2026-11-28.1** (5 matches, same recipe): Harry Xu 0.886 (vs 0.870), edges
+  0.4/0.4 s. Published to the cloud; cloud copies of training matches recorded in
+  metrics.trained_on/held_out_by_video; all cloud videos re-cut.
+- **Attach reference cut** link on the video page: browser uploads the export to B2
+  (presigned PUT), job kind `reference` (migration 0006, applied on Supabase via SQL editor)
+  runs on Modal's CPU worker: `vball_ml.reference.align_cut` against the playback copy (50/50
+  exact on HJSC G2S2), stores a `reference:balltime` label set, deletes the cut; cuts from
+  another video are rejected (median match < 0.85).
+- Next: cloud retraining from the site (gather cloud reference label sets + saved features +
+  volume data, train on Modal GPU, LOVO/test gate, publish), then ball tracking (M16).
+- Laptop quirk: from the owner's terminal `uv run python` fails ("No Python at ..."); give
+  SQL for Supabase's SQL editor instead of alembic commands.
 
 ## Decisions to remember
 
