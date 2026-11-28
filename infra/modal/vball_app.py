@@ -6,7 +6,7 @@
                  VBALL_WORKER_WAKE_TOKEN). Starts the right worker(s) and returns at once.
 * ``sweep``      every 30 min: the same check, for anything missed (e.g. a deferred job whose
                  storage cap has reset, or a worker that died holding a job).
-* ``cpu_worker`` ingest (playback copy) + highlight exports, 4 cores.
+* ``cpu_worker`` ingest (playback copy), highlight exports, reference cuts; 4 cores.
 * ``gpu_worker`` rally analysis (DINOv2 on a T4 GPU).
 
 The website and API stay on Vercel. Configuration comes from the Modal secret ``vball`` (the
@@ -34,11 +34,13 @@ SRC = {
     "services/worker/src": "/app/worker",
     "ml/src": "/app/ml",
 }
-CPU_KINDS = {"ingest", "highlight"}
+CPU_KINDS = {"ingest", "highlight", "reference"}
 
 app = modal.App("vball")
 secret = modal.Secret.from_name("vball")
 cache = modal.Volume.from_name("vball-cache", create_if_missing=True)  # DINOv2 weights
+# Training data for experiments / retraining: data/features/*.npz + ml/references/*.json
+data = modal.Volume.from_name("vball-data", create_if_missing=True)
 
 
 def with_source(image: modal.Image) -> modal.Image:
@@ -175,3 +177,38 @@ def wake(request: Request) -> dict[str, Any]:
 @app.function(image=control_image, secrets=[secret], schedule=modal.Period(minutes=30), timeout=60)
 def sweep() -> dict[str, Any]:
     return start_workers()
+
+
+@app.function(image=worker_image, volumes={"/data": data}, gpu="T4", timeout=2 * 3600)
+def experiment(name: str, sets: list[str]) -> dict[str, Any]:
+    """One held-out experiment (vball_ml.experiments) on a GPU, reading the training data from
+    the vball-data volume. Upload data with:
+    modal volume put vball-data data/features data/features --force
+    modal volume put vball-data ml/references ml/references --force"""
+    import os
+
+    os.environ["VBALL_ML_ROOT"] = "/data"
+    from vball_ml import experiments as ex
+
+    return ex.run(name, ex.recipe_from(sets))
+
+
+@app.local_entrypoint()
+def experiments(specs: str) -> None:
+    """Run experiments in parallel on Modal GPUs and append them to ml/experiments/log.jsonl.
+
+    modal run infra/modal/vball_app.py::experiments --specs "name1:k=v k=v;name2:k=v"
+    """
+    import json
+
+    jobs = []
+    for spec in filter(None, (s.strip() for s in specs.split(";"))):
+        name, _, sets = spec.partition(":")
+        jobs.append((name, sets.split()))  # settings are space-separated (values hold commas)
+    log = ROOT / "ml" / "experiments" / "log.jsonl"
+    from vball_ml.experiments import summary
+
+    for row in experiment.starmap(jobs, order_outputs=False):
+        with log.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+        print(summary(row), flush=True)

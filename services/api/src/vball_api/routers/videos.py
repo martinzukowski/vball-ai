@@ -594,6 +594,22 @@ class ReferenceCheck(BaseModel):
     held_out_test: str | None = None
 
 
+class ReferenceUploadIn(BaseModel):
+    size_bytes: int = Field(gt=0, le=5 * 1024**3)  # one-shot upload limit
+    content_type: str = "video/mp4"
+
+
+class ReferenceUploadOut(BaseModel):
+    url: str  # presigned PUT, valid for an hour; send the same Content-Type
+    key: str
+    content_type: str
+
+
+class ReferenceAttachIn(BaseModel):
+    key: str
+    source: Literal["balltime"] = "balltime"
+
+
 class RalliesOut(BaseModel):
     analysis: AnalysisOut | None
     rallies: list[RallyOut]
@@ -601,6 +617,7 @@ class RalliesOut(BaseModel):
     job: JobOut | None  # latest analysis job (queued/running/failed shows here)
     reviewed_at: datetime | None  # when the user last marked this video's rallies correct
     reference: ReferenceCheck | None = None  # comparison with imported reference rallies
+    reference_job: JobOut | None = None  # latest attach-a-reference-cut job, if any
 
 
 class PlayAreaIn(BaseModel):
@@ -733,6 +750,12 @@ async def get_rallies(video_id: uuid.UUID, user: CurrentUser, db: DbSession) -> 
     reviewed_at = await db.scalar(
         select(func.max(RallyLabelSet.created_at)).where(RallyLabelSet.video_id == video.id)
     )
+    ref_job = await db.scalar(
+        select(ProcessingJob)
+        .where(ProcessingJob.video_id == video.id, ProcessingJob.kind == JobKind.REFERENCE)
+        .order_by(ProcessingJob.created_at.desc())
+        .limit(1)
+    )
     return RalliesOut(
         analysis=analysis,
         rallies=rallies,
@@ -740,6 +763,7 @@ async def get_rallies(video_id: uuid.UUID, user: CurrentUser, db: DbSession) -> 
         job=JobOut.of(job) if job else None,
         reviewed_at=reviewed_at,
         reference=reference,
+        reference_job=JobOut.of(ref_job) if ref_job else None,
     )
 
 
@@ -849,4 +873,58 @@ async def mark_reviewed(video_id: uuid.UUID, user: CurrentUser, db: DbSession) -
     )
     await db.commit()
     log.info("rallies_reviewed", video_id=str(video.id), n=len(rallies))
+    return await get_rallies(video_id, user, db)
+
+
+@router.post(
+    "/{video_id}/reference/upload",
+    response_model=ReferenceUploadOut,
+    operation_id="createReferenceUpload",
+)
+async def create_reference_upload(
+    video_id: uuid.UUID, body: ReferenceUploadIn, user: CurrentUser, db: DbSession, storage: Storage
+) -> ReferenceUploadOut:
+    """Upload link for a reference cut of this video (e.g. Balltime's export of the match)."""
+    video = await load_owned(db, user, video_id)
+    if video.status != VideoStatus.READY or not video.proxy_key:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the video isn't ready yet")
+    ct = body.content_type if body.content_type.startswith("video/") else "video/mp4"
+    key = f"references/{video.owner_id}/{video.id}/{uuid.uuid4()}.mp4"
+    url = await to_thread.run_sync(storage.presign_put, key, 3600, ct)
+    await db.commit()  # release the row lock taken by load_owned
+    return ReferenceUploadOut(url=url, key=key, content_type=ct)
+
+
+@router.post("/{video_id}/reference", response_model=RalliesOut, operation_id="attachReference")
+async def attach_reference(
+    video_id: uuid.UUID,
+    body: ReferenceAttachIn,
+    user: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+    wake: WakeWorker,
+) -> RalliesOut:
+    """Queue lining up an uploaded reference cut with the video; its rallies become reference
+    labels (agreement card, training data) and the cut is deleted afterwards."""
+    video = await load_owned(db, user, video_id)
+    prefix = f"references/{video.owner_id}/{video.id}/"
+    if not body.key.startswith(prefix) or ".." in body.key:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "not this video's upload")
+    if await to_thread.run_sync(storage.object_size, body.key) is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the upload isn't there yet")
+    params = {"key": body.key, "source": body.source}
+
+    def run(session: Session) -> None:
+        jobs.enqueue(
+            session.connection(),
+            video_id=video.id,
+            owner_id=video.owner_id,
+            kind=JobKind.REFERENCE,
+            pipeline_version=pipelines.REFERENCE,
+            params=params,
+        )
+
+    await db.run_sync(run)
+    await db.commit()
+    await wake()
     return await get_rallies(video_id, user, db)

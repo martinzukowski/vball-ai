@@ -20,6 +20,7 @@ class JobKind(StrEnum):
     ANALYZE = "analyze"
     REDETECT = "redetect"
     HIGHLIGHT = "highlight"
+    REFERENCE = "reference"  # align an attached reference cut (e.g. Balltime) to the video
 
 
 class JobState(StrEnum):

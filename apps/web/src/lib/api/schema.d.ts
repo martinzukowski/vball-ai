@@ -246,6 +246,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/videos/{video_id}/reference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach Reference
+         * @description Queue lining up an uploaded reference cut with the video; its rallies become reference
+         *     labels (agreement card, training data) and the cut is deleted afterwards.
+         */
+        post: operations["attachReference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{video_id}/reference/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Reference Upload
+         * @description Upload link for a reference cut of this video (e.g. Balltime's export of the match).
+         */
+        post: operations["createReferenceUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/videos/{video_id}/retry": {
         parameters: {
             query?: never;
@@ -472,7 +513,7 @@ export interface components {
          * JobKind
          * @enum {string}
          */
-        JobKind: "ingest" | "analyze" | "redetect" | "highlight";
+        JobKind: "ingest" | "analyze" | "redetect" | "highlight" | "reference";
         /** JobOut */
         JobOut: {
             /** Attempt */
@@ -567,6 +608,7 @@ export interface components {
             /** Rallies */
             rallies: components["schemas"]["RallyOut"][];
             reference?: components["schemas"]["ReferenceCheck"] | null;
+            reference_job?: components["schemas"]["JobOut"] | null;
             /** Reviewed At */
             reviewed_at: string | null;
         };
@@ -621,6 +663,17 @@ export interface components {
              */
             status: "ready" | "not_ready";
         };
+        /** ReferenceAttachIn */
+        ReferenceAttachIn: {
+            /** Key */
+            key: string;
+            /**
+             * Source
+             * @default balltime
+             * @constant
+             */
+            source: "balltime";
+        };
         /** ReferenceCheck */
         ReferenceCheck: {
             /** F1 */
@@ -644,6 +697,25 @@ export interface components {
             n_reference: number;
             /** Source */
             source: string;
+        };
+        /** ReferenceUploadIn */
+        ReferenceUploadIn: {
+            /**
+             * Content Type
+             * @default video/mp4
+             */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /** ReferenceUploadOut */
+        ReferenceUploadOut: {
+            /** Content Type */
+            content_type: string;
+            /** Key */
+            key: string;
+            /** Url */
+            url: string;
         };
         /** StorageUsage */
         StorageUsage: {
@@ -1182,6 +1254,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RalliesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attachReference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceAttachIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RalliesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    createReferenceUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceUploadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceUploadOut"];
                 };
             };
             /** @description Validation Error */

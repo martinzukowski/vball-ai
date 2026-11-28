@@ -11,71 +11,10 @@ rallies, written in original-video seconds in the same format as align_reference
 
 import argparse
 import json
-import sys
-from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).parent))
-from align_reference_cut import FPS, fingerprints
-
-WIN = 2 * FPS  # frames per matching window
-MIN_LEN_S = 2.0
-
-
-def window_offsets(S: np.ndarray, C: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Best source offset (frames) and its score for the window starting at each cut frame."""
-    M = C @ S.T / C.shape[1]  # [cut, source] per-frame correlation
-    n_c, n_s = M.shape[0] - WIN + 1, M.shape[1] - WIN + 1
-    acc = np.zeros((n_c, n_s), np.float32)
-    for k in range(WIN):
-        acc += M[k : k + n_c, k : k + n_s]
-    acc /= WIN
-    best = acc.argmax(1)
-    return best - np.arange(n_c), acc[np.arange(n_c), best]
-
-
-def segments(
-    offset: np.ndarray, score: np.ndarray, pad: tuple[float, float] = (0.0, 0.0)
-) -> list[dict]:
-    """Runs of constant offset. Each cut frame takes the offset of the window centred on it;
-    windows straddling a cut give 1-2 s blips of a wrong offset, which are dropped (a real clip
-    is longer). ``pad`` trims the clip edges: an export may pad each rally beyond the rally
-    times in the reference's own list (measured with --check on a match that has the list)."""
-    half = WIN // 2
-    n = len(offset) + WIN - 1
-    idx = np.clip(np.arange(n) - half, 0, len(offset) - 1)
-    off, sc = offset[idx], score[idx]
-    runs: list[list[int]] = []  # [first frame, last frame, offset]
-    for f in range(n):
-        if runs and abs(int(off[f]) - runs[-1][2]) <= 2:
-            runs[-1][1] = f
-        else:
-            runs.append([f, f, int(off[f])])
-    runs = [r for r in runs if (r[1] - r[0] + 1) / FPS >= MIN_LEN_S]
-    # merge neighbours that share an offset (a blip removed between them)
-    merged: list[list[int]] = []
-    for r in runs:
-        if merged and abs(r[2] - merged[-1][2]) <= 2:
-            merged[-1][1] = r[1]
-        else:
-            merged.append(r)
-    out = []
-    for a, b, o in merged:
-        c0, c1 = a / FPS + pad[0], (b + 1) / FPS - pad[1]
-        if c1 - c0 < MIN_LEN_S:
-            continue
-        out.append(
-            {
-                "rally": len(out) + 1,
-                "cut_start": round(c0, 1),
-                "cut_end": round(c1, 1),
-                "start": round(c0 + o / FPS, 1),
-                "end": round(c1 + o / FPS, 1),
-                "match": round(float(sc[a : b + 1].mean()), 3),
-            }
-        )
-    return out
+from vball_ml.reference import BALLTIME_PAD, fingerprints, segments, window_offsets
 
 
 def f1(ours: list[tuple[float, float]], ref: list[tuple[float, float]]) -> float:
@@ -100,7 +39,9 @@ def main() -> None:
     ap.add_argument("out")
     ap.add_argument("--check")
     # Default: Balltime export padding, measured on HJSC G2S1, confirmed on TFC Dino/Carlos.
-    ap.add_argument("--pad", default="-0.4,2.8", help="seconds to trim at clip start,end")
+    ap.add_argument(
+        "--pad", default=",".join(map(str, BALLTIME_PAD)), help="trim at clip start,end (s)"
+    )
     a = ap.parse_args()
     S, C = fingerprints(a.original), fingerprints(a.cut)
     print("frames: source", len(S), "cut", len(C))

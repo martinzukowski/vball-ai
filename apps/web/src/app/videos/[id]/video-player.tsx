@@ -10,6 +10,7 @@ import { formatDuration } from "@/lib/format";
 
 import { ReferenceCard } from "./reference-card";
 import { HighlightsPanel } from "./highlights-panel";
+import { ReferenceAttach } from "./reference-attach";
 
 type Video = components["schemas"]["VideoOut"];
 type Rallies = components["schemas"]["RalliesOut"];
@@ -97,7 +98,14 @@ export function VideoPlayer() {
         if (stale || !d) return;
         setData(d);
         const st = d.job?.state;
-        if (st === "queued" || st === "running" || (!d.analysis && !d.job)) {
+        const rj = d.reference_job?.state;
+        if (
+          st === "queued" ||
+          st === "running" ||
+          rj === "queued" ||
+          rj === "running" ||
+          (!d.analysis && !d.job)
+        ) {
           timer = setTimeout(() => setReloadKey((k) => k + 1), POLL_MS);
         }
       });
@@ -214,6 +222,16 @@ export function VideoPlayer() {
               baseName={video.filename}
             />
           </div>
+          {data?.analysis && (
+            <ReferenceAttach
+              videoId={id}
+              job={data.reference_job}
+              onQueued={(d) => {
+                setData(d);
+                setReloadKey((k) => k + 1);
+              }}
+            />
+          )}
           {data?.analysis && (
             <p className="mt-2 text-xs text-slate-500">
               {describeDetector(data.analysis.detector)}

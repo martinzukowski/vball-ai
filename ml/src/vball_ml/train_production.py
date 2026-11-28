@@ -24,8 +24,10 @@ from vball_ml.experiments import LOG, MATCHES, Recipe, load, prepare, refs
 from vball_ml.features import EXTRACTOR_VERSION
 from vball_ml.rally_model import Bundle, labels_for, save_bundle, train
 
-BEST = Recipe(motion=True, width=128, in_dropout=0.5, min_gap_s=3.0, matches="tfc,hjsc,tfc2,hjsc2")
-RUNS = ("4m-best-LOVO", "4m-best-LOMO")  # held-out runs of this recipe on these matches
+BEST = Recipe(
+    motion=True, width=128, in_dropout=0.5, min_gap_s=3.0, matches="tfc,hjsc,tfc2,hjsc2,hjsc3"
+)
+RUNS = ("5m-gap1-LOVO", "5m-gap1-LOMO")  # held-out runs of this recipe on these matches
 
 
 def held_out_scores() -> dict[str, Any]:

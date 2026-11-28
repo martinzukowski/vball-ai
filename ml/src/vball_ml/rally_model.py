@@ -95,19 +95,26 @@ def train(
     width: int = 64,
     in_dropout: float = 0.2,
     noise: float = 0.0,
+    gap_weight: float = 1.0,
+    gap_max_s: float = 12.0,
 ) -> tuple[TemporalNet, Normaliser]:
-    """Fit on the steps where ``mask`` is True (other steps are held out)."""
+    """Fit on the steps where ``mask`` is True (other steps are held out).
+
+    ``gap_weight`` scales the loss on dead time inside short gaps (<= ``gap_max_s``) between
+    two rallies: the pauses before a quick next serve, where the model tends to run two rallies
+    together. Learned from the labels; nothing about gaps is hard-coded at prediction time."""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"  # GPU on Modal, CPU on laptops
     norm = Normaliser.fit(x[mask])
-    xn = torch.from_numpy(norm(x))
-    yt = torch.from_numpy(y)
-    mt = torch.from_numpy(mask.astype(np.float32))
-    net = TemporalNet(x.shape[1], width=width, in_dropout=in_dropout)
+    xn = torch.from_numpy(norm(x)).to(dev)
+    yt = torch.from_numpy(y).to(dev)
+    mt = torch.from_numpy(mask.astype(np.float32) * gap_weights(y, gap_weight, gap_max_s)).to(dev)
+    net = TemporalNet(x.shape[1], width=width, in_dropout=in_dropout).to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-2)
     pos = float(y[mask].mean())
     loss_fn = nn.BCEWithLogitsLoss(
-        pos_weight=torch.tensor((1 - pos) / max(pos, 1e-3)), reduction="none"
+        pos_weight=torch.tensor((1 - pos) / max(pos, 1e-3), device=dev), reduction="none"
     )
     train_idx = np.flatnonzero(mask)
     net.train()
@@ -128,7 +135,29 @@ def train(
         loss.backward()
         opt.step()
     net.eval()
-    return net, norm
+    return net.cpu(), norm  # models are saved and served on CPU
+
+
+def gap_weights(y: F32, weight: float, max_s: float) -> F32:
+    """Per-step loss weights: ``weight`` on dead-time steps of gaps (<= max_s) that sit between
+    two rallies, 1 elsewhere."""
+    w = np.ones(len(y), np.float32)
+    if weight == 1.0:
+        return w
+    max_steps = round(max_s / STEP)
+    i, n = 0, len(y)
+    while i < n:
+        if y[i] == 0:
+            j = i
+            while j < n and y[j] == 0:
+                j += 1
+            between = i > 0 and j < n  # rally before and after
+            if between and j - i <= max_steps:
+                w[i:j] = weight
+            i = j
+        else:
+            i += 1
+    return w
 
 
 def predict(net: TemporalNet, norm: Normaliser, x: F32) -> F32:

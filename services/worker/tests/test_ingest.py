@@ -428,3 +428,99 @@ def test_highlight_failure_marks_export_failed(
             text("SELECT status FROM highlight_exports WHERE id=:e"), {"e": ex}
         ).scalar_one()
     assert status == "failed"
+
+
+def _fractal_clip(path: Path, seconds: int, region: str = "") -> Path:
+    """Continuously changing frames (a zooming fractal), so fingerprint matching is exact."""
+    import subprocess
+
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+            "-i", f"mandelbrot=size=320x180:rate=30{region}",
+            "-t", str(seconds), "-pix_fmt", "yuv420p", str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+    return path
+
+
+def _cut(src: Path, out: Path, spans: list[tuple[int, int]]) -> Path:
+    import subprocess
+
+    parts = "".join(
+        f"[0:v]trim={a}:{b},setpts=PTS-STARTPTS[p{i}];" for i, (a, b) in enumerate(spans)
+    )
+    joined = "".join(f"[p{i}]" for i in range(len(spans)))
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-i", str(src),
+            "-filter_complex", f"{parts}{joined}concat=n={len(spans)}:v=1[v]",
+            "-map", "[v]", "-pix_fmt", "yuv420p", str(out),
+        ],
+        check=True,
+    )  # fmt: skip
+    return out
+
+
+def _attach(engine: Engine, storage: ObjectStorage, video: dict[str, Any], cut: Path) -> None:
+    key = f"references/{video['owner']}/{video['id']}/{uuid.uuid4()}.mp4"
+    storage.upload(str(cut), key, "video/mp4")
+    with engine.begin() as c:
+        jobs.enqueue(
+            c,
+            video_id=video["id"],
+            owner_id=video["owner"],
+            kind=JobKind.REFERENCE,
+            pipeline_version=pipelines.REFERENCE,
+            params={"key": key, "source": "balltime"},
+        )
+    video["ref_key"] = key
+
+
+def test_reference_cut_becomes_labels(
+    worker: Worker, engine: Engine, storage: ObjectStorage, tmp_path: Path
+) -> None:
+    src = _fractal_clip(tmp_path / "match.mp4", 40)
+    v = uploaded_video(engine, storage, src, suffix=".mp4")
+    worker.run_until_idle()  # ingest (+ analysis) makes the playback copy
+    _attach(engine, storage, v, _cut(src, tmp_path / "cut.mp4", [(5, 12), (20, 28)]))
+    worker.run_until_idle()
+    with engine.connect() as c:
+        job = c.execute(
+            text("SELECT state FROM processing_jobs WHERE video_id=:v AND kind='reference'"),
+            {"v": v["id"]},
+        ).scalar_one()
+        rallies = c.execute(
+            text("SELECT rallies FROM rally_label_sets WHERE video_id=:v"), {"v": v["id"]}
+        ).scalar_one()
+    assert job == "succeeded"
+    flat = [t for r in rallies for t in (r["start_t"], r["end_t"])]
+    # Balltime padding is trimmed (start -0.4 s, end +2.8 s): 5-12 -> 4.6-9.2, 20-28 -> 19.6-25.2
+    assert flat == pytest.approx([4.6, 9.2, 19.6, 25.2], abs=0.3)
+    assert all(r["source"] == "reference:balltime" for r in rallies)
+    assert storage.object_size(v["ref_key"]) is None  # the cut is deleted afterwards
+
+
+def test_reference_cut_of_another_video_is_rejected(
+    worker: Worker, engine: Engine, storage: ObjectStorage, tmp_path: Path
+) -> None:
+    v = uploaded_video(engine, storage, _fractal_clip(tmp_path / "a.mp4", 30), suffix=".mp4")
+    worker.run_until_idle()
+    other = _fractal_clip(tmp_path / "b.mp4", 30, region=":start_x=0.28:start_y=0.53")
+    _attach(engine, storage, v, _cut(other, tmp_path / "cut.mp4", [(3, 10), (15, 22)]))
+    worker.run_until_idle()
+    with engine.connect() as c:
+        state, msg = c.execute(
+            text(
+                "SELECT state, error_message FROM processing_jobs "
+                "WHERE video_id=:v AND kind='reference'"
+            ),
+            {"v": v["id"]},
+        ).one()
+        labels = c.execute(
+            text("SELECT count(*) FROM rally_label_sets WHERE video_id=:v"), {"v": v["id"]}
+        ).scalar_one()
+    assert state == "failed"
+    assert "doesn't line up" in msg
+    assert labels == 0

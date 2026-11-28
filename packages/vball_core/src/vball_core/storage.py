@@ -161,6 +161,14 @@ class ObjectStorage:
     def delete(self, key: str) -> None:
         self._s3.delete_object(Bucket=self.bucket, Key=key)
 
+    def presign_put(self, key: str, expires_s: int, content_type: str) -> str:
+        """One-shot upload link (files up to 5 GB); the browser must send the same Content-Type."""
+        return self._presigner.generate_presigned_url(
+            "put_object",
+            Params={"Bucket": self.bucket, "Key": key, "ContentType": content_type},
+            ExpiresIn=expires_s,
+        )
+
     def presign_get(self, key: str, expires_s: int, download_name: str | None = None) -> str:
         params: dict[str, Any] = {"Bucket": self.bucket, "Key": key}
         if download_name:

@@ -27,6 +27,7 @@ from vball_worker.context import JobContext, JobResult
 from vball_worker.highlight import run_highlight
 from vball_worker.ingest import run_ingest
 from vball_worker.media import InvalidMediaError, MediaToolError
+from vball_worker.reference import run_reference
 
 log = get_logger("vball_worker")
 
@@ -35,6 +36,7 @@ HANDLERS: dict[JobKind, Handler] = {
     JobKind.INGEST: run_ingest,
     JobKind.ANALYZE: run_analyze,
     JobKind.HIGHLIGHT: run_highlight,
+    JobKind.REFERENCE: run_reference,
 }
 HEARTBEAT_INTERVAL_S = 20.0
 

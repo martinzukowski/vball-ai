@@ -307,7 +307,8 @@
           "ingest",
           "analyze",
           "redetect",
-          "highlight"
+          "highlight",
+          "reference"
         ],
         "title": "JobKind",
         "type": "string"
@@ -623,6 +624,16 @@
               }
             ]
           },
+          "reference_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reviewed_at": {
             "anyOf": [
               {
@@ -791,6 +802,25 @@
         "title": "Readiness",
         "type": "object"
       },
+      "ReferenceAttachIn": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "source": {
+            "const": "balltime",
+            "default": "balltime",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ReferenceAttachIn",
+        "type": "object"
+      },
       "ReferenceCheck": {
         "properties": {
           "f1": {
@@ -860,6 +890,49 @@
           "missed"
         ],
         "title": "ReferenceCheck",
+        "type": "object"
+      },
+      "ReferenceUploadIn": {
+        "properties": {
+          "content_type": {
+            "default": "video/mp4",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 5368709120.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size_bytes"
+        ],
+        "title": "ReferenceUploadIn",
+        "type": "object"
+      },
+      "ReferenceUploadOut": {
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "content_type"
+        ],
+        "title": "ReferenceUploadOut",
         "type": "object"
       },
       "StorageUsage": {
@@ -1814,6 +1887,124 @@
           }
         ],
         "summary": "Edit Rally",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{video_id}/reference": {
+      "post": {
+        "description": "Queue lining up an uploaded reference cut with the video; its rallies become reference\nlabels (agreement card, training data) and the cut is deleted afterwards.",
+        "operationId": "attachReference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceAttachIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RalliesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Attach Reference",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{video_id}/reference/upload": {
+      "post": {
+        "description": "Upload link for a reference cut of this video (e.g. Balltime's export of the match).",
+        "operationId": "createReferenceUpload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceUploadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceUploadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Reference Upload",
         "tags": [
           "videos"
         ]
