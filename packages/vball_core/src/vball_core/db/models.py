@@ -33,6 +33,7 @@ from vball_core.db.enums import (
     ModelStatus,
     ModelTask,
     RunStatus,
+    TouchAction,
     VideoStatus,
 )
 
@@ -519,6 +520,22 @@ class RallyLabelSet(Base):
         sa.CheckConstraint("n_rallies = jsonb_array_length(rallies)", name="count_matches"),
         sa.CheckConstraint("duration_s > 0", name="duration_positive"),
     )
+
+
+class TouchMark(Base):
+    """One touch marked by the owner while watching (time + action): ground truth for checking
+    automatic touch detection."""
+
+    __tablename__ = "touch_marks"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    video_id: Mapped[uuid.UUID] = fk("videos.id")
+    user_id: Mapped[uuid.UUID] = fk("profiles.id")
+    t: Mapped[float] = mapped_column(sa.Double, nullable=False)
+    action: Mapped[TouchAction] = mapped_column(text_enum(TouchAction, "touch_action"))
+    created_at: Mapped[datetime] = created_at()
+
+    __table_args__ = (sa.CheckConstraint("t >= 0", name="t_nonnegative"),)
 
 
 class HighlightExport(Base):

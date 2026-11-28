@@ -327,6 +327,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/videos/{video_id}/touches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Touches */
+        get: operations["listTouches"];
+        put?: never;
+        /** Add Touch */
+        post: operations["addTouch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{video_id}/touches/{mark_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Touch */
+        delete: operations["deleteTouch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/videos/{video_id}/upload": {
         parameters: {
             query?: never;
@@ -723,6 +758,34 @@ export interface components {
             cap_bytes: number;
             /** Used Bytes */
             used_bytes: number;
+        };
+        /**
+         * TouchAction
+         * @description What the owner marks on the touch-marking page (ground truth for touch detection).
+         * @enum {string}
+         */
+        TouchAction: "serve" | "receive" | "pass" | "set" | "attack" | "block" | "dig" | "free_ball" | "recycle" | "serve_error" | "receive_error" | "pass_error" | "set_error" | "attack_error";
+        /** TouchMarkIn */
+        TouchMarkIn: {
+            action: components["schemas"]["TouchAction"];
+            /** T */
+            t: number;
+        };
+        /** TouchMarkOut */
+        TouchMarkOut: {
+            action: components["schemas"]["TouchAction"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** T */
+            t: number;
         };
         /** UploadPlan */
         UploadPlan: {
@@ -1387,6 +1450,102 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RalliesOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listTouches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TouchMarkOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    addTouch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TouchMarkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TouchMarkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deleteTouch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+                mark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

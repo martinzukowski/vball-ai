@@ -74,3 +74,22 @@ class ExportStatus(StrEnum):
     READY = "ready"
     FAILED = "failed"
     EXPIRED = "expired"
+
+
+class TouchAction(StrEnum):
+    """What the owner marks on the touch-marking page (ground truth for touch detection)."""
+
+    SERVE = "serve"
+    RECEIVE = "receive"
+    PASS = "pass"  # noqa: S105 (a volleyball pass, not a password)
+    SET = "set"
+    ATTACK = "attack"
+    BLOCK = "block"
+    DIG = "dig"
+    FREE_BALL = "free_ball"
+    RECYCLE = "recycle"
+    SERVE_ERROR = "serve_error"
+    RECEIVE_ERROR = "receive_error"
+    PASS_ERROR = "pass_error"  # noqa: S105
+    SET_ERROR = "set_error"
+    ATTACK_ERROR = "attack_error"

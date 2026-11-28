@@ -953,6 +953,74 @@
         "title": "StorageUsage",
         "type": "object"
       },
+      "TouchAction": {
+        "description": "What the owner marks on the touch-marking page (ground truth for touch detection).",
+        "enum": [
+          "serve",
+          "receive",
+          "pass",
+          "set",
+          "attack",
+          "block",
+          "dig",
+          "free_ball",
+          "recycle",
+          "serve_error",
+          "receive_error",
+          "pass_error",
+          "set_error",
+          "attack_error"
+        ],
+        "title": "TouchAction",
+        "type": "string"
+      },
+      "TouchMarkIn": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/TouchAction"
+          },
+          "t": {
+            "minimum": 0.0,
+            "title": "T",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "action"
+        ],
+        "title": "TouchMarkIn",
+        "type": "object"
+      },
+      "TouchMarkOut": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/TouchAction"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "t": {
+            "title": "T",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "t",
+          "action",
+          "created_at"
+        ],
+        "title": "TouchMarkOut",
+        "type": "object"
+      },
       "UploadPlan": {
         "properties": {
           "expires_at": {
@@ -2105,6 +2173,165 @@
         "summary": "Mark Reviewed",
         "tags": [
           "videos"
+        ]
+      }
+    },
+    "/videos/{video_id}/touches": {
+      "get": {
+        "operationId": "listTouches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TouchMarkOut"
+                  },
+                  "title": "Response Listtouches",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Touches",
+        "tags": [
+          "touches"
+        ]
+      },
+      "post": {
+        "operationId": "addTouch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TouchMarkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TouchMarkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Touch",
+        "tags": [
+          "touches"
+        ]
+      }
+    },
+    "/videos/{video_id}/touches/{mark_id}": {
+      "delete": {
+        "operationId": "deleteTouch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mark_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mark Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Touch",
+        "tags": [
+          "touches"
         ]
       }
     },

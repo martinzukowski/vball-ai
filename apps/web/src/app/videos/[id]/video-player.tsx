@@ -221,14 +221,22 @@ export function VideoPlayer() {
             />
           </div>
           {data?.analysis && (
-            <ReferenceAttach
-              videoId={id}
-              job={data.reference_job}
-              onQueued={(d) => {
-                setData(d);
-                setReloadKey((k) => k + 1);
-              }}
-            />
+            <div className="flex flex-wrap items-baseline gap-x-4">
+              <ReferenceAttach
+                videoId={id}
+                job={data.reference_job}
+                onQueued={(d) => {
+                  setData(d);
+                  setReloadKey((k) => k + 1);
+                }}
+              />
+              <Link
+                href={`/videos/${id}/mark`}
+                className="text-xs text-slate-500 underline hover:text-slate-700"
+              >
+                Mark touches
+              </Link>
+            </div>
           )}
           {data?.analysis && (
             <p className="mt-2 text-xs text-slate-500">

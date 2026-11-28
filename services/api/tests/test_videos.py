@@ -393,3 +393,30 @@ def test_merge_clips_pads_clamps_and_merges() -> None:
     assert merge_clips([(10, 20), (20.5, 30), (50, 55)], 0.5, 52) == [[9.5, 30.5], [49.5, 52.0]]
     assert merge_clips([(0.2, 3)], 1, 100) == [[0.0, 4.0]]
     assert safe_filename('a/b:"c" final') == "abc final.mp4"
+
+
+@pytest.mark.db
+async def test_touch_marks(api: httpx.AsyncClient) -> None:
+    h = user()
+    vid = await _uploaded(api, h)
+    for t, action in [(12.5, "attack"), (3.0, "serve"), (7.25, "pass_error")]:
+        r = await api.post(f"/videos/{vid}/touches", json={"t": t, "action": action}, headers=h)
+        assert r.status_code == 201, r.text
+    marks = (await api.get(f"/videos/{vid}/touches", headers=h)).json()
+    assert [(m["t"], m["action"]) for m in marks] == [
+        (3.0, "serve"),
+        (7.25, "pass_error"),
+        (12.5, "attack"),
+    ]
+    bad = await api.post(f"/videos/{vid}/touches", json={"t": 1, "action": "spike"}, headers=h)
+    assert bad.status_code == 422
+    neg = await api.post(f"/videos/{vid}/touches", json={"t": -1, "action": "set"}, headers=h)
+    assert neg.status_code == 422
+    other = user()
+    assert (await api.get(f"/videos/{vid}/touches", headers=other)).status_code == 404
+    victim = marks[0]["id"]
+    assert (await api.delete(f"/videos/{vid}/touches/{victim}", headers=other)).status_code == 404
+    assert (await api.delete(f"/videos/{vid}/touches/{victim}", headers=h)).status_code == 204
+    assert (await api.delete(f"/videos/{vid}/touches/{victim}", headers=h)).status_code == 404
+    left = (await api.get(f"/videos/{vid}/touches", headers=h)).json()
+    assert [m["action"] for m in left] == ["pass_error", "attack"]
