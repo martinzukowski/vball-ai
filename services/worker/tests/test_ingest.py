@@ -565,7 +565,10 @@ def test_ball_path_added_after_rallies(
         run = _active_run(engine, v["id"])
         with engine.connect() as c:
             kinds = c.execute(
-                text("SELECT params FROM processing_jobs WHERE video_id=:v AND kind='analyze'"),
+                text(
+                    "SELECT params FROM processing_jobs WHERE video_id=:v AND kind='analyze' "
+                    "ORDER BY created_at"
+                ),
                 {"v": v["id"]},
             ).all()
             deleted = c.execute(
