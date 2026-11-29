@@ -141,6 +141,15 @@ def track_ball(
         path = work / "ball.json"
         path.write_text(json.dumps(to_json(result), separators=(",", ":")))
         storage.upload(str(path), out_key, "application/json")
+        # Raw candidates (several per frame) so path linking can be improved without re-running
+        # the tracker.
+        cand = work / "ball_candidates.npz"
+        np.savez_compressed(cand, candidates=result["candidates"], fps=result["fps"])
+        storage.upload(
+            str(cand),
+            out_key.replace("ball.json", "ball_candidates.npz"),
+            "application/octet-stream",
+        )
         seen = float((~np.isnan(result["x"])).mean()) if len(result["x"]) else 0.0
         log.info("ball_tracked", frames=len(result["x"]), seen=round(seen, 3))
         return out_key

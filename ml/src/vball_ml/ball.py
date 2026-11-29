@@ -145,6 +145,7 @@ def track(
     xs: list[float] = []
     ys: list[float] = []
     scores: list[float] = []
+    cands: list[np.ndarray] = []  # per frame: [K, 3] (x, y, score), NaN-padded
     mean = torch.tensor(MEAN, device=device).view(1, 1, 3, 1, 1)
     std = torch.tensor(STD, device=device).view(1, 1, 3, 1, 1)
 
@@ -158,7 +159,9 @@ def track(
         half = device.type == "cuda"  # fp16 on the GPU: ~2x faster, same detections in practice
         with torch.inference_mode(), torch.autocast("cuda", enabled=half):
             out = net(tiles.reshape(n * t, 9, H, W))[0].float()
-        hm = out.sigmoid().reshape(n, t, 3, H * W)
+        heat = out.sigmoid()  # [n * t, 3, H, W]
+        cands.extend(_candidates(heat.reshape(n, t, 3, H, W), offs, fw, fh))
+        hm = heat.reshape(n, t, 3, H * W)
         best, idx = hm.max(-1)  # [n, t, 3]
         tile = best.argmax(1)  # [n, 3]
         for i in range(n):
@@ -197,7 +200,50 @@ def track(
     proc.wait()
     n = n_frames
     x, y = fill_gaps(np.array(xs[:n], np.float32), np.array(ys[:n], np.float32))
-    return {"fps": FPS, "x": x, "y": y, "score": np.array(scores[:n], np.float32)}
+    return {
+        "fps": FPS,
+        "x": x,
+        "y": y,
+        "score": np.array(scores[:n], np.float32),
+        "candidates": np.stack(cands[:n]) if cands else np.zeros((0, K_CAND, 3), np.float32),
+    }
+
+
+K_CAND = 4  # candidate detections kept per frame (for linking into one flight path)
+CAND_THRESHOLD = 0.3
+
+
+def _candidates(
+    heat: torch.Tensor, offs: list[tuple[int, int]], fw: int, fh: int
+) -> list[np.ndarray]:
+    """Top K_CAND distinct heatmap peaks per frame across tiles (local maxima above
+    CAND_THRESHOLD; duplicates from overlapping tiles merged). heat: [n, tiles, 3, H, W]."""
+    n, t = heat.shape[:2]
+    flat = heat.reshape(n * t * 3, 1, H, W)
+    peak = (flat == torch.nn.functional.max_pool2d(flat, 9, 1, 4)) & (flat > CAND_THRESHOLD)
+    top = (flat * peak).reshape(n, t, 3, H * W).topk(K_CAND, dim=-1)
+    vals, idx = top.values.cpu().numpy(), top.indices.cpu().numpy()
+    out = []
+    for i in range(n):
+        for k in range(3):
+            pts: list[tuple[float, float, float]] = []
+            for ti, (ox, oy) in enumerate(offs):
+                for v, j in zip(vals[i, ti, k], idx[i, ti, k], strict=True):
+                    if v <= CAND_THRESHOLD:
+                        continue
+                    px, py = (j % W + ox) / fw, (j // W + oy) / fh
+                    near = [q for q in pts if abs(q[0] - px) < 0.01 and abs(q[1] - py) < 0.015]
+                    if near:  # same ball seen by two overlapping tiles: keep the higher score
+                        if v > near[0][2]:
+                            pts[pts.index(near[0])] = (px, py, float(v))
+                        continue
+                    pts.append((px, py, float(v)))
+            pts.sort(key=lambda q: -q[2])
+            arr = np.full((K_CAND, 3), np.nan, np.float32)
+            if pts:
+                arr[: min(K_CAND, len(pts))] = np.array(pts[:K_CAND], np.float32)
+            out.append(arr)
+    return out
 
 
 def fill_gaps(x: F32, y: F32, max_gap: int = 6, max_step: float = 0.06) -> tuple[F32, F32]:
