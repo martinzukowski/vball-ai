@@ -118,11 +118,12 @@ def track_ball(
     work: Path,
     duration: float,
     out_key: str,
+    rallies: list[tuple[float, float]] | None = None,
 ) -> str | None:
     """Run WASB on the full-resolution original and store the ball path as JSON. Failures are
     logged, not raised: rallies are the main result, the ball path is extra."""
     try:
-        from vball_ml.ball import FPS, load_wasb, to_json, track
+        from vball_ml.ball import FPS, best_path, load_wasb, to_json, track
 
         if settings.ball_model_key not in _BALL_NET:
             weights = work / "wasb.pth.tar"
@@ -138,6 +139,7 @@ def track_ball(
                 on_progress=lambda p: ctx.progress(0.86 + 0.1 * p),
                 expected_frames=int(duration * FPS),
             )
+        result["x"], result["y"] = best_path(result["candidates"], result["fps"], rallies or [])
         path = work / "ball.json"
         path.write_text(json.dumps(to_json(result), separators=(",", ":")))
         storage.upload(str(path), out_key, "application/json")
@@ -406,14 +408,25 @@ def run_ball_only(
 ) -> JobResult:
     """Ball path for a video whose rallies are already done: track on the full-resolution
     original, attach the path to the active analysis, then delete the original."""
+    with ctx.engine.connect() as conn:
+        run = conn.execute(
+            select(AnalysisRun.id, AnalysisRun.params).where(
+                AnalysisRun.video_id == video.id, AnalysisRun.is_active
+            )
+        ).first()
+        if run is None:
+            raise InvalidMediaError("No rally analysis to add the ball path to.")
+        rallies = [
+            (float(a), float(b))
+            for a, b in conn.execute(
+                select(Rally.start_t, Rally.end_t).where(Rally.analysis_run_id == run.id)
+            )
+        ]
+    if ctx.job.params.get("relink"):
+        return relink_ball(ctx, storage, video, run.params or {}, rallies, settings)
     if video.original_deleted_at is not None:
         raise InvalidMediaError("The original video is no longer available for ball tracking.")
-    with ctx.engine.connect() as conn:
-        run_id = conn.execute(
-            select(AnalysisRun.id).where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
-        ).scalar()
-    if run_id is None:
-        raise InvalidMediaError("No rally analysis to add the ball path to.")
+    run_id = run.id
     with tempfile.TemporaryDirectory(dir=settings.worker_scratch_dir, prefix="ball-") as tmp:
         key = track_ball(
             ctx,
@@ -423,6 +436,7 @@ def run_ball_only(
             Path(tmp),
             duration,
             f"artifacts/{video.owner_id}/{video.id}/{run_id}/ball.json",
+            rallies,
         )
     if key is None:  # keep the original so a later run can try again
         raise RuntimeError("ball tracking failed")
@@ -450,3 +464,31 @@ def run_ball_only(
             log.warning("original_delete_failed", video_id=str(video.id), error=type(exc).__name__)
 
     return JobResult(finalize=finalize, after_commit=delete_original)
+
+
+def relink_ball(
+    ctx: JobContext,
+    storage: ObjectStorage,
+    video: Video,
+    params: dict[str, Any],
+    rallies: list[tuple[float, float]],
+    settings: Settings,
+) -> JobResult:
+    """Recompute the ball path from the saved candidates (no tracker run, no original needed),
+    e.g. after the linking improved."""
+    from vball_ml.ball import best_path, to_json
+
+    key = params.get("ball_key")
+    if not key:
+        raise InvalidMediaError("This video has no ball candidates to relink.")
+    with tempfile.TemporaryDirectory(dir=settings.worker_scratch_dir, prefix="relink-") as tmp:
+        cand = Path(tmp) / "c.npz"
+        storage.download(str(key).replace("ball.json", "ball_candidates.npz"), str(cand))
+        d = np.load(cand)
+        fps = float(d["fps"])
+        x, y = best_path(d["candidates"], fps, rallies)
+        out = Path(tmp) / "ball.json"
+        out.write_text(json.dumps(to_json({"fps": fps, "x": x, "y": y}), separators=(",", ":")))
+        storage.upload(str(out), str(key), "application/json")
+    log.info("ball_relinked", frames=len(x), seen=round(float((~np.isnan(x)).mean()), 3))
+    return JobResult(finalize=lambda conn: None)

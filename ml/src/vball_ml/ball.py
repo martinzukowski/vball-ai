@@ -31,7 +31,7 @@ FPS = 30.0
 THRESHOLD = 0.5
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
-VERSION = "wasb-volleyball-tiled6-30fps-v1"
+VERSION = "wasb-volleyball-tiled6-30fps-linked-v2"
 
 
 class _Cfg(dict):  # type: ignore[type-arg]
@@ -272,3 +272,13 @@ def to_json(t: dict[str, Any]) -> dict[str, Any]:
         return [None if np.isnan(v) else round(float(v) * 1000) for v in a]
 
     return {"version": VERSION, "fps": t["fps"], "x": q(t["x"]), "y": q(t["y"])}
+
+
+def best_path(cands: F32, fps: float, rallies: list[tuple[float, float]]) -> tuple[F32, F32]:
+    """One flight path from the candidates: Viterbi linking with the video's learned court
+    area (from its rally times), then short gaps filled. On HJSC G2S2 (31k frames) this took
+    impossible jumps (wrong-court switches) from 4.3% to 0% and rally coverage 57% -> 59%."""
+    from vball_ml.ball_link import court_prior, link
+
+    prior = court_prior(cands, fps, rallies) if rallies else None
+    return fill_gaps(*link(cands, prior))

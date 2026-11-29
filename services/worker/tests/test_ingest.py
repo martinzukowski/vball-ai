@@ -540,10 +540,20 @@ def test_ball_path_added_after_rallies(
 
     calls: list[str] = []
 
-    def fake_track(ctx: Any, s: Any, st: ObjectStorage, original_key: str, *a: Any) -> str:
+    def fake_track(
+        ctx: Any,
+        s: Any,
+        st: ObjectStorage,
+        original_key: str,
+        work: Any,
+        duration: float,
+        out_key: str,
+        rallies: Any = None,
+    ) -> str:
         assert st.object_size(original_key) is not None  # original still there
+        assert rallies  # linking uses the rallies found first
         calls.append(original_key)
-        return a[-1]  # out_key
+        return out_key
 
     monkeypatch.setattr(analyze, "track_ball", fake_track)
     settings.ball_tracking = True
