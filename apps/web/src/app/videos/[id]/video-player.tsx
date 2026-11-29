@@ -259,12 +259,6 @@ export function VideoPlayer() {
                   setReloadKey((k) => k + 1);
                 }}
               />
-              <Link
-                href={`/videos/${id}/mark`}
-                className="text-xs text-slate-500 underline hover:text-slate-700"
-              >
-                Mark touches
-              </Link>
             </div>
           )}
           {data?.analysis && (
