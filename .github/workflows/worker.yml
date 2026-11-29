@@ -37,42 +37,18 @@ jobs:
       VBALL_WORKER_SCRATCH_DIR: ${{ github.workspace }}/../scratch
       HF_HOME: ${{ github.workspace }}/../hf
     steps:
-      - name: Anything to do?
-        id: check
-        if: github.event_name == 'schedule'
-        run: |
-          python3 -m pip install -q --user --break-system-packages "psycopg[binary]>=3.2"
-          n=$(python3 - <<'EOF'
-          import os, sys, psycopg
-          url = os.environ.get("VBALL_DATABASE_URL", "").replace("postgresql+psycopg://", "postgresql://")
-          if not url:  # not deployed yet (no secrets): nothing to do
-              print(0); sys.exit()
-          with psycopg.connect(url) as c:
-              print(c.execute(
-                  "select count(*) from processing_jobs where (state = 'queued' and run_after <= now()"
-                  " and attempt < max_attempts and not cancel_requested)"
-                  " or (state = 'running' and lease_expires_at < now())").fetchone()[0])
-          EOF
-          )
-          echo "jobs=$n" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
-        if: github.event_name != 'schedule' || steps.check.outputs.jobs != '0'
       - name: Install ffmpeg
-        if: github.event_name != 'schedule' || steps.check.outputs.jobs != '0'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - uses: astral-sh/setup-uv@v6
-        if: github.event_name != 'schedule' || steps.check.outputs.jobs != '0'
         with:
           enable-cache: true
       - name: Cache model weights
-        if: github.event_name != 'schedule' || steps.check.outputs.jobs != '0'
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/../hf
           key: hf-dinov2-small-v1
       - name: Install worker
-        if: github.event_name != 'schedule' || steps.check.outputs.jobs != '0'
         run: uv sync --frozen --no-dev --package vball-worker && mkdir -p "$VBALL_WORKER_SCRATCH_DIR"
       - name: Process the queue
-        if: github.event_name != 'schedule' || steps.check.outputs.jobs != '0'
         run: uv run --no-sync python -m vball_worker --until-idle

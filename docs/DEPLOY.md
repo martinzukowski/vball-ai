@@ -11,9 +11,16 @@
 
 How it fits together: the browser talks to the API and uploads straight to B2. After queuing
 work the API calls Modal's `wake` endpoint (bearer token), which starts a CPU worker for the
-playback copy and exports, then a GPU worker for rally analysis. A 30-minute `sweep` catches
-anything missed (for example a job waiting for B2's daily cap to reset). Nothing runs while
-idle. Measured on a 20-minute set: playback copy 2 min 15 s, rally analysis 61 s.
+playback copy and exports, then a GPU worker for rally analysis. After the rallies are saved,
+the GPU worker runs a second, ball-only job (WASB on the full-resolution original, which ingest
+keeps for it) and then deletes the original. A 30-minute `sweep` catches anything missed (for
+example a job waiting for B2's daily cap to reset). Nothing runs while idle. Measured on a
+20-minute set: playback copy 2 min 15 s, rally analysis 61 s.
+
+The GitHub backup worker is CPU only: rallies take ~10 min per match instead of ~1, and it
+doesn't track the ball (ball tracking is switched on only in the Modal image), so its ingest
+deletes the original straight away. Run it from Actions → Worker → Run workflow if Modal is
+down; the API only starts it by itself when `VBALL_WORKER_WAKE_URL` is empty.
 
 All production settings live in **`infra/production.env`** (git-ignored; template
 `infra/production.env.example`). The same values go to three places: the Vercel API project's

@@ -20,12 +20,12 @@ what comes next. Read this first when picking the project up. Design rationale l
 |---|---|---|
 | M0 Repo, tooling, local stack, CI | Done | |
 | M1 Database schema + migrations | Done | |
-| M2 Sign-in (Supabase) | Done locally | Phone test waits for deployment (M8) |
-| M3 Direct uploads to object storage | Done locally | Needs Cloudflare R2 account for production |
-| M4 Job system + ingest worker | Done locally | Web progress UI not yet seen while signed in |
-| M5 Heuristic rally detection in worker | Done locally | Play-area editor UI comes in M6 |
-| M6 Review/correction web UI | Done locally | Trim/add/delete, mark reviewed, play-area editor |
-| M7 Server-side highlights | Done locally | Export all/starred rallies as one MP4 |
+| M2 Sign-in (Supabase) | Done, deployed | Invite-only; password sign-in |
+| M3 Direct uploads to object storage | Done, deployed | Backblaze B2 in production |
+| M4 Job system + ingest worker | Done, deployed | Modal CPU worker |
+| M5 Heuristic rally detection in worker | Done, deployed | Learned model in production; heuristic is the fallback |
+| M6 Review/correction web UI | Built, then removed from the video page | Owner: the model does the cutting; labels come from reference cuts |
+| M7 Server-side highlights | Done, deployed | Export all/starred rallies as one MP4 |
 | M8 Deployment (Vercel, Supabase, B2, Modal) | Deployed 2026-11-28 | web https://vball-ai-jtsd.vercel.app, API https://vball-ai.vercel.app, processing on Modal (GPU); docs/DEPLOY.md |
 
 ## Log
@@ -359,8 +359,9 @@ modal deploy infra/modal/vball_app.py` (UTF-8 needed on Windows).
 Measured: rally analysis of the 19-min set **80 s on the T4 (incl. first model download) vs
 587 s on a GitHub runner**, same 45 rallies. Ingest (playback copy) is still CPU (~6 min on
 GitHub; not yet timed on Modal). Parallel GitHub helpers (embed.yml) are now unused
-(`VBALL_EMBED_SHARDS` defaults to 1 on Modal) and can be removed later. Not yet done: a fresh
-phone upload end to end through Modal; docs/DEPLOY.md still describes the GitHub worker.
+(`VBALL_EMBED_SHARDS` defaults to 1 on Modal) and can be removed later. *(Later the same day:
+helpers removed and DEPLOY.md rewritten for Modal in 9944ec4; a 20-min set went through Modal
+end to end: playback copy 2 min 15 s, rallies 61 s.)*
 Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
 
 ### Step 2 start: reference cuts on the site, 5-match model (2026-11-28)
@@ -406,6 +407,10 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   (tiled), fine-tune on own gyms with tracker-proposed labels; players with RF-DETR (Apache)
   + BoT-SORT; then the name-picking grid (M20) and per-player touch reels (owner's request).
 - Laptop disk: Docker's vhdx compacted 233 GB → 26.5 GB (C: 220 GB free).
+- Deploy loose ends closed (2026-11-28, second PC): the backup worker workflow lost its dead
+  `schedule` check; `production.env.example` describes Modal first and marks the GitHub
+  dispatch settings as a fallback; DEPLOY.md explains the ball-only job and the backup
+  worker's limits (CPU only, no ball tracking).
 
 ## Decisions to remember
 
