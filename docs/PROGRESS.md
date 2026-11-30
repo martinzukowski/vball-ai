@@ -387,7 +387,7 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
 - Laptop quirk: from the owner's terminal `uv run python` fails ("No Python at ..."); give
   SQL for Supabase's SQL editor instead of alembic commands.
 
-### Cloud retraining, player controls, ball-tracker R&D (2026-11-28) — RESUME HERE
+### Cloud retraining, player controls, ball-tracker R&D (2026-11-28)
 - **Retraining from the site** (`vball_ml.retrain`, Modal `retrain`): original matches (volume
   `vball-data`, list = production recipe) + every site video with a reference cut and saved
   features (cloud copies of originals mapped in `data/cloud_links.json`, also on the volume).
@@ -411,6 +411,23 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   `schedule` check; `production.env.example` describes Modal first and marks the GitHub
   dispatch settings as a fallback; DEPLOY.md explains the ball-only job and the backup
   worker's limits (CPU only, no ball tracking).
+
+### Ball in the cloud, players, name grid (2026-11-29/30) — RESUME HERE
+- **Ball (M16)**: WASB on 6 tiles of a 1024x576 decode at 30 fps (fp16), its own analyze job
+  after rallies (`ball_only`), original deleted only after tracking succeeds; top-4 candidates
+  per frame saved so `relink` jobs recompute paths without the GPU. Viterbi linking with a
+  court prior (fixes far-court jumps), gap fill, and **arc fill** (gravity fit across peaks
+  lost against a bright ceiling; HJSC G2S2 rally coverage 58.6% -> 62.0%). The detector itself
+  rarely fires in the top 10% of the frame (0.6% of rally frames): the real fix is fine-tuning
+  WASB on our gyms with arc-filled / linked positions as pseudo-labels (next ball step).
+- **Players (M15)**: RF-DETR Small + ByteTrack at 5 fps in rallies; bystanders dropped; net
+  line refitted per rally (prefers 6 players, lower in frame) so our side follows camera moves.
+- **Name grid (M20)**: OSNet-AIN re-ID per track -> `people.json` / `people.jpg` /
+  `people_emb.bin`; on the video page "Name players": type a name, pick 1-2 photos, "More like
+  these" refills with look-alikes; roster saved as `roster.json`; labels drawn on the boxes.
+  Live on HJSC G2S2; waiting for the owner's feedback.
+- Next: owner feedback on names; WASB self-training; faster ball job (~20 min/match); names
+  across matches; touch detection + stats for our named players (no manual labelling).
 
 ## Decisions to remember
 
