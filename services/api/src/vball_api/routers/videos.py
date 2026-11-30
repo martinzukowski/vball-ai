@@ -949,3 +949,20 @@ async def get_ball_track(
     if not key:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no ball path for this video")
     return BallTrackUrl(url=await to_thread.run_sync(storage.presign_get, str(key), 3600, None))
+
+
+@router.get("/{video_id}/players", response_model=BallTrackUrl, operation_id="getPlayerTracks")
+async def get_player_tracks(
+    video_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage
+) -> BallTrackUrl:
+    """Player boxes of the active analysis during rallies ({version, fps, net, frames: {frame:
+    [[x0, y0, x1, y1 in thousandths, ours 0/1], ...]}}); 404 when the video has none."""
+    video = await load_owned(db, user, video_id)
+    params = await db.scalar(
+        select(AnalysisRun.params).where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
+    )
+    await db.commit()  # release the row lock taken by load_owned
+    key = (params or {}).get("players_key")
+    if not key:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no player tracks for this video")
+    return BallTrackUrl(url=await to_thread.run_sync(storage.presign_get, str(key), 3600, None))

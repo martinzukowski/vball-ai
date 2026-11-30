@@ -9,8 +9,16 @@ const TRAIL = 15; // frames of ball path drawn behind the current position (0.5 
 
 export type BallTrack = { fps: number; x: (number | null)[]; y: (number | null)[] };
 
-/** Draw the recent ball path over the picture (object-contain: account for letterboxing). */
-function drawBall(canvas: HTMLCanvasElement, video: HTMLVideoElement, ball: BallTrack) {
+export type PlayerTracks = { fps: number; frames: Record<string, number[][]> };
+
+/** Draw the recent ball path and/or our players' boxes over the picture (object-contain:
+ *  account for letterboxing). */
+function drawOverlay(
+  canvas: HTMLCanvasElement,
+  video: HTMLVideoElement,
+  ball: BallTrack | null | undefined,
+  players: PlayerTracks | null | undefined,
+) {
   const w = video.clientWidth;
   const h = video.clientHeight;
   const dpr = window.devicePixelRatio || 1;
@@ -27,18 +35,32 @@ function drawBall(canvas: HTMLCanvasElement, video: HTMLVideoElement, ball: Ball
   const scale = Math.min(w / vw, h / vh);
   const ox = (w - vw * scale) / 2;
   const oy = (h - vh * scale) / 2;
-  const now = Math.floor(video.currentTime * ball.fps);
-  for (let k = TRAIL - 1; k >= 0; k--) {
-    const i = now - k;
-    const x = ball.x[i];
-    const y = ball.y[i];
-    if (i < 0 || x == null || y == null) continue;
-    const px = ox + (x / 1000) * vw * scale;
-    const py = oy + (y / 1000) * vh * scale;
-    ctx.beginPath();
-    ctx.arc(px, py, k === 0 ? 6 : 3, 0, Math.PI * 2);
-    ctx.fillStyle = k === 0 ? "rgba(255,90,40,0.95)" : `rgba(255,220,0,${0.85 - k / TRAIL / 1.3})`;
-    ctx.fill();
+  const px = (v: number) => ox + (v / 1000) * vw * scale;
+  const py = (v: number) => oy + (v / 1000) * vh * scale;
+  if (players) {
+    // boxes exist at players.fps; use this frame's or the previous one's
+    const f = Math.floor(video.currentTime * players.fps);
+    const boxes = players.frames[String(f)] ?? players.frames[String(f - 1)] ?? [];
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(40,220,90,0.95)";
+    for (const [x0, y0, x1, y1, ours] of boxes) {
+      if (!ours) continue;
+      ctx.strokeRect(px(x0), py(y0), px(x1) - px(x0), py(y1) - py(y0));
+    }
+  }
+  if (ball) {
+    const now = Math.floor(video.currentTime * ball.fps);
+    for (let k = TRAIL - 1; k >= 0; k--) {
+      const i = now - k;
+      const x = ball.x[i];
+      const y = ball.y[i];
+      if (i < 0 || x == null || y == null) continue;
+      ctx.beginPath();
+      ctx.arc(px(x), py(y), k === 0 ? 6 : 3, 0, Math.PI * 2);
+      ctx.fillStyle =
+        k === 0 ? "rgba(255,90,40,0.95)" : `rgba(255,220,0,${0.85 - k / TRAIL / 1.3})`;
+      ctx.fill();
+    }
   }
 }
 
@@ -52,6 +74,7 @@ export function RallyVideo({
   rallies,
   onTimeUpdate,
   ball,
+  players,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   src: string;
@@ -59,6 +82,7 @@ export function RallyVideo({
   rallies: { start_t: number; end_t: number }[];
   onTimeUpdate: () => void;
   ball?: BallTrack | null;
+  players?: PlayerTracks | null;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -99,23 +123,23 @@ export function RallyVideo({
     };
   }, []);
 
-  // Ball overlay: redraw every animation frame while shown (smooth even between timeupdates).
+  // Overlay: redraw every animation frame while shown (smooth even between timeupdates).
   useEffect(() => {
     const c = canvas.current;
     const v = videoRef.current;
     if (!c || !v) return;
-    if (!ball) {
+    if (!ball && !players) {
       c.getContext("2d")?.clearRect(0, 0, c.width, c.height);
       return;
     }
     let raf = 0;
     const loop = () => {
-      drawBall(c, v, ball);
+      drawOverlay(c, v, ball, players);
       raf = requestAnimationFrame(loop);
     };
     loop();
     return () => cancelAnimationFrame(raf);
-  }, [ball, videoRef]);
+  }, [ball, players, videoRef]);
 
   function onKey(e: React.KeyboardEvent) {
     const v = videoRef.current;

@@ -1915,6 +1915,55 @@
         ]
       }
     },
+    "/videos/{video_id}/players": {
+      "get": {
+        "description": "Player boxes of the active analysis during rallies ({version, fps, net, frames: {frame:\n[[x0, y0, x1, y1 in thousandths, ours 0/1], ...]}}); 404 when the video has none.",
+        "operationId": "getPlayerTracks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BallTrackUrl"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Player Tracks",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
     "/videos/{video_id}/rallies": {
       "get": {
         "operationId": "getRallies",

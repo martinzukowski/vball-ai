@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -122,3 +123,82 @@ def our_side(
         if m.any():
             ours[m] = bool(np.sum(np.clip(margin[m], -0.05, 0.05)) > 0)
     return ours, net
+
+
+FPS = 5.0  # player boxes per second (people move slower than the ball)
+DETECT_THRESHOLD = 0.4
+VERSION = "rfdetr-small-bytetrack-nearside-v1"
+
+
+def detect_and_track(
+    video: str,
+    rallies: Sequence[tuple[float, float]],
+    weights: str,
+    batch: int = 8,
+    on_progress: object = None,
+) -> Detections:
+    """Person boxes during rallies at FPS, tracked within each rally (a fresh tracker per rally,
+    so track ids never span the dead time between rallies)."""
+    import subprocess
+
+    from rfdetr import RFDETRSmall
+    from trackers import ByteTrackTracker
+
+    from vball_ml.features import tool
+
+    w, h = 1280, 720
+    model = RFDETRSmall(pretrain_weights=weights)
+    frames_out: list[int] = []
+    tracks_out: list[int] = []
+    boxes_out: list[list[float]] = []
+    next_id = 0
+    total = sum(b - a for a, b in rallies) or 1.0
+    done = 0.0
+    for a, b in rallies:
+        raw = subprocess.run(  # noqa: S603
+            [
+                tool("ffmpeg"), "-v", "error", "-ss", f"{a:.2f}", "-t", f"{b - a:.2f}",
+                "-i", video, "-an", "-vf", f"fps={FPS:g},scale={w}:{h}",
+                "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
+            ],
+            capture_output=True,
+            check=True,
+        ).stdout  # fmt: skip
+        frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+        tracker = ByteTrackTracker()
+        ids: dict[int, int] = {}
+        for i0 in range(0, len(frames), batch):
+            chunk = list(frames[i0 : i0 + batch])
+            preds = model.predict(chunk, threshold=DETECT_THRESHOLD)
+            preds = preds if isinstance(preds, list) else [preds]
+            for j, raw_det in enumerate(preds):
+                person: Any = raw_det[raw_det.class_id == 1]  # COCO class 1 = person
+                det: Any = tracker.update(person)
+                f = round(a * FPS) + i0 + j
+                for box, tid in zip(det.xyxy, det.tracker_id, strict=True):
+                    t = int(tid)
+                    if t >= 0 and t not in ids:
+                        ids[t] = next_id
+                        next_id += 1
+                    frames_out.append(f)
+                    tracks_out.append(ids.get(t, -1))
+                    boxes_out.append([box[0] / w, box[1] / h, box[2] / w, box[3] / h])
+        done += b - a
+        if callable(on_progress):
+            on_progress(done / total)
+    return Detections(
+        np.array(frames_out, np.int64),
+        np.array(tracks_out, np.int64),
+        np.array(boxes_out, np.float32).reshape(-1, 4),
+    )
+
+
+def to_json(
+    d: Detections, ours: npt.NDArray[np.bool_], net: tuple[float, float, float] | None
+) -> dict[str, object]:
+    """Compact form for the web player: per sampled frame, boxes in thousandths of the frame
+    plus 1 for our players, 0 for everyone else."""
+    frames: dict[str, list[list[int]]] = {}
+    for f, box, o in zip(d.frame, d.box, ours, strict=True):
+        frames.setdefault(str(int(f)), []).append([*(round(float(v) * 1000) for v in box), int(o)])
+    return {"version": VERSION, "fps": FPS, "net": list(net) if net else None, "frames": frames}

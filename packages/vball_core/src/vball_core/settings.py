@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     # ingest leaves the original for the analysis job, which deletes it after tracking.
     ball_tracking: bool = False
     ball_model_key: str = "models/ball/wasb_volleyball_best.pth.tar"
+    # Our team's players (RF-DETR + ByteTrack, near side) in the same background job.
+    players_tracking: bool = False
+    players_weights: str = "data/models/players/rf-detr-small.pth"  # local path (cache)
+    players_model_key: str = "models/players/rf-detr-small.pth"  # in storage, if not cached
     max_video_duration_s: int = Field(default=4 * 3600, gt=0)
     worker_poll_interval_s: float = Field(default=3.0, gt=0)
     worker_scratch_dir: str | None = None

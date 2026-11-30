@@ -10,7 +10,7 @@ import { formatDuration } from "@/lib/format";
 
 import { ReferenceCard } from "./reference-card";
 import { HighlightsPanel } from "./highlights-panel";
-import { type BallTrack, RallyVideo } from "./rally-video";
+import { type BallTrack, type PlayerTracks, RallyVideo } from "./rally-video";
 import { ReferenceAttach } from "./reference-attach";
 
 type Video = components["schemas"]["VideoOut"];
@@ -73,6 +73,24 @@ export function VideoPlayer() {
   const { stars, toggle } = useStars(id);
   const [ball, setBall] = useState<BallTrack | null>(null);
   const [showBall, setShowBall] = useState(false);
+  const [players, setPlayers] = useState<PlayerTracks | null>(null);
+  const [showPlayers, setShowPlayers] = useState(false);
+
+  // Our players' boxes (if this video has them): fetched once; the toggle shows/hides them.
+  useEffect(() => {
+    let stale = false;
+    void (async () => {
+      const r = await authedApi().GET("/videos/{video_id}/players", {
+        params: { path: { video_id: id } },
+      });
+      if (!r.data || stale) return;
+      const res = await fetch(r.data.url);
+      if (res.ok && !stale) setPlayers((await res.json()) as PlayerTracks);
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [id, data?.analysis?.run_id]);
 
   // Ball path (if this video has one): fetched once; the toggle only shows/hides it.
   useEffect(() => {
@@ -206,6 +224,16 @@ export function VideoPlayer() {
             Show ball
           </label>
         )}
+        {players && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showPlayers}
+              onChange={(e) => setShowPlayers(e.target.checked)}
+            />
+            Show players
+          </label>
+        )}
         <Link href="/videos" className="text-sm text-slate-500 hover:underline">
           All videos
         </Link>
@@ -222,6 +250,7 @@ export function VideoPlayer() {
               rallies={rallies}
               onTimeUpdate={onTime}
               ball={showBall ? ball : null}
+              players={showPlayers ? players : null}
             />
           ) : (
             <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-slate-900 text-slate-400">

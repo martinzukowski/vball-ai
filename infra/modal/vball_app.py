@@ -68,6 +68,9 @@ worker_image = with_source(
             "VBALL_WORKER_SCRATCH_DIR": "/scratch",
             # Ball path (WASB on the original) during analysis; the weights are in storage.
             "VBALL_BALL_TRACKING": "true",
+            # Our players (RF-DETR + ByteTrack) in the same job; model cached on the volume.
+            "VBALL_PLAYERS_TRACKING": "true",
+            "VBALL_PLAYERS_WEIGHTS": "/cache/players/rf-detr-small.pth",
         }
     )
     .run_commands("mkdir -p /scratch")

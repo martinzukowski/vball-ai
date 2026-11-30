@@ -160,6 +160,45 @@ def track_ball(
         return None
 
 
+def track_players(
+    ctx: JobContext,
+    settings: Settings,
+    storage: ObjectStorage,
+    proxy_key: str,
+    work: Path,
+    out_key: str,
+    rallies: list[tuple[float, float]],
+) -> str | None:
+    """Detect and track people during rallies on the playback copy, mark our (near-side)
+    players and store them as JSON. Failures are logged, not raised (players are extra)."""
+    try:
+        from vball_ml.players import FPS, detect_and_track, our_side, to_json
+
+        weights = Path(settings.players_weights)
+        if not weights.exists():  # first run on this machine: fetch the model from storage
+            weights.parent.mkdir(parents=True, exist_ok=True)
+            storage.download(settings.players_model_key, str(weights))
+        proxy = work / "proxy_players.mp4"
+        with ctx.stage("download_proxy"):
+            storage.download(proxy_key, str(proxy))
+        with ctx.stage("players"):
+            det = detect_and_track(
+                str(proxy),
+                rallies,
+                settings.players_weights,
+                on_progress=lambda p: ctx.progress(0.5 + 0.45 * p),
+            )
+            ours, net = our_side(det, FPS, rallies)
+        path = work / "players.json"
+        path.write_text(json.dumps(to_json(det, ours, net), separators=(",", ":")))
+        storage.upload(str(path), out_key, "application/json")
+        log.info("players_tracked", boxes=len(det.frame), ours=int(ours.sum()))
+        return out_key
+    except Exception as exc:
+        log.error("player_tracking_failed", error=type(exc).__name__, detail=str(exc)[:300])
+        return None
+
+
 def learned_rallies(
     ctx: JobContext,
     proxy: Path,
@@ -424,32 +463,51 @@ def run_ball_only(
         ]
     if ctx.job.params.get("relink"):
         return relink_ball(ctx, storage, video, run.params or {}, rallies, settings)
-    if video.original_deleted_at is not None:
-        raise InvalidMediaError("The original video is no longer available for ball tracking.")
     run_id = run.id
+    do_ball = not ctx.job.params.get("players_only")
+    if do_ball and video.original_deleted_at is not None:
+        raise InvalidMediaError("The original video is no longer available for ball tracking.")
+    added: dict[str, str] = {}
     with tempfile.TemporaryDirectory(dir=settings.worker_scratch_dir, prefix="ball-") as tmp:
-        key = track_ball(
-            ctx,
-            settings,
-            storage,
-            video.original_key,
-            Path(tmp),
-            duration,
-            f"artifacts/{video.owner_id}/{video.id}/{run_id}/ball.json",
-            rallies,
-        )
-    if key is None:  # keep the original so a later run can try again
-        raise RuntimeError("ball tracking failed")
+        if do_ball:
+            key = track_ball(
+                ctx,
+                settings,
+                storage,
+                video.original_key,
+                Path(tmp),
+                duration,
+                f"artifacts/{video.owner_id}/{video.id}/{run_id}/ball.json",
+                rallies,
+            )
+            if key is None:  # keep the original so a later run can try again
+                raise RuntimeError("ball tracking failed")
+            added["ball_key"] = key
+        if settings.players_tracking and video.proxy_key and rallies:
+            pkey = track_players(
+                ctx,
+                settings,
+                storage,
+                video.proxy_key,
+                Path(tmp),
+                f"artifacts/{video.owner_id}/{video.id}/{run_id}/players.json",
+                rallies,
+            )
+            if pkey:
+                added["players_key"] = pkey
+    if not added:
+        raise RuntimeError("nothing was tracked")
 
     def finalize(conn: Connection) -> None:
+        pairs = [v for item in added.items() for v in item]
         conn.execute(
             update(AnalysisRun)
             .where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
-            .values(params=AnalysisRun.params.op("||")(func.jsonb_build_object("ball_key", key)))
+            .values(params=AnalysisRun.params.op("||")(func.jsonb_build_object(*pairs)))
         )
 
     def delete_original() -> None:
-        if settings.keep_originals:
+        if settings.keep_originals or not do_ball:
             return
         try:
             storage.delete(video.original_key)
