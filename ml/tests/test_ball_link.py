@@ -40,3 +40,17 @@ def test_court_prior_favours_where_rallies_happen() -> None:
     # as often in dead time as in rallies and so comes out neutral (about 0)
     assert prior[3, 9] > 1.0
     assert abs(prior[28, 5]) < 0.1
+
+
+def test_arc_fills_a_lost_peak() -> None:
+    from vball_ml.ball import fill_arcs
+
+    t = np.arange(60, dtype=np.float32)
+    x = (0.2 + 0.005 * t).astype(np.float32)
+    y = (0.6 - 0.03 * t + 0.0005 * t**2).astype(np.float32)  # up, peak at t=30, down
+    lost = (t > 18) & (t < 42)  # peak hidden (bright ceiling)
+    xg, yg = x.copy(), y.copy()
+    xg[lost], yg[lost] = np.nan, np.nan
+    _, fy = fill_arcs(xg, yg, fps=30.0)
+    assert not np.isnan(fy[lost]).any()
+    assert np.abs(fy[lost] - y[lost]).max() < 0.005

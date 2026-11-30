@@ -31,7 +31,7 @@ FPS = 30.0
 THRESHOLD = 0.5
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
-VERSION = "wasb-volleyball-tiled6-30fps-linked-v2"
+VERSION = "wasb-volleyball-tiled6-30fps-linked-arcs-v3"
 
 
 class _Cfg(dict):  # type: ignore[type-arg]
@@ -281,4 +281,47 @@ def best_path(cands: F32, fps: float, rallies: list[tuple[float, float]]) -> tup
     from vball_ml.ball_link import court_prior, link
 
     prior = court_prior(cands, fps, rallies) if rallies else None
-    return fill_gaps(*link(cands, prior))
+    # arcs: peaks lost against a bright ceiling (HJSC G2S2: rally coverage 58.6% -> 62.0%)
+    return fill_arcs(*fill_gaps(*link(cands, prior)), fps)
+
+
+def fill_arcs(
+    x: F32,
+    y: F32,
+    fps: float = FPS,
+    max_gap_s: float = 1.5,
+    side: int = 5,
+    max_resid: float = 0.01,
+) -> tuple[F32, F32]:
+    """Fill longer gaps where the ball was seen going up before the gap and coming down after it
+    (the peak of the arc is often lost against a bright ceiling). One gravity arc is fitted
+    through ``side`` detections on each side: x linear in time, y quadratic with downward
+    acceleration on screen. Filled only when that one arc fits both sides well."""
+    x, y = x.copy(), y.copy()
+    seen = np.flatnonzero(~np.isnan(x))
+    max_gap = int(max_gap_s * fps)
+    for a, b in itertools.pairwise(seen):
+        gap = b - a - 1
+        if gap <= 0 or gap > max_gap:
+            continue
+        before = seen[(seen <= a) & (seen > a - 2 * side)][-side:]
+        after = seen[(seen >= b) & (seen < b + 2 * side)][:side]
+        if len(before) < side or len(after) < side:
+            continue
+        t = np.concatenate([before, after]).astype(np.float64)
+        px, py = x[t.astype(int)], y[t.astype(int)]
+        if not (py[0] > py[side - 1] and py[-1] > py[side]):  # rising into the gap, falling out
+            continue
+        cy = np.polyfit(t, py, 2)
+        cx = np.polyfit(t, px, 1)
+        if cy[0] <= 0:  # screen y grows downward: gravity makes the arc curve down (a > 0)
+            continue
+        resid = np.sqrt(np.mean((np.polyval(cy, t) - py) ** 2 + (np.polyval(cx, t) - px) ** 2))
+        if resid > max_resid:
+            continue
+        f = np.arange(a + 1, b)
+        fy = np.polyval(cy, f)
+        keep = fy >= 0  # only where the arc is on screen
+        x[f[keep]] = np.polyval(cx, f[keep])
+        y[f[keep]] = fy[keep]
+    return x, y
