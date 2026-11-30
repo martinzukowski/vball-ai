@@ -10,6 +10,8 @@ import { formatDuration } from "@/lib/format";
 
 import { ReferenceCard } from "./reference-card";
 import { HighlightsPanel } from "./highlights-panel";
+import { NameGrid } from "./name-grid";
+import { type People, loadPeople, namesByTrack } from "./people";
 import { type BallTrack, type PlayerTracks, RallyVideo } from "./rally-video";
 import { ReferenceAttach } from "./reference-attach";
 
@@ -75,6 +77,25 @@ export function VideoPlayer() {
   const [showBall, setShowBall] = useState(false);
   const [players, setPlayers] = useState<PlayerTracks | null>(null);
   const [showPlayers, setShowPlayers] = useState(false);
+  const [people, setPeople] = useState<People | null>(null);
+  const [naming, setNaming] = useState(false);
+  const names = useMemo(() => (people ? namesByTrack(people) : null), [people]);
+
+  // Name grid files (photos + re-ID descriptions + saved names), if this video has them.
+  useEffect(() => {
+    let stale = false;
+    void (async () => {
+      const r = await authedApi().GET("/videos/{video_id}/people", {
+        params: { path: { video_id: id } },
+      });
+      if (!r.data || stale) return;
+      const p = await loadPeople(r.data);
+      if (!stale) setPeople(p);
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [id, data?.analysis?.run_id]);
 
   // Our players' boxes (if this video has them): fetched once; the toggle shows/hides them.
   useEffect(() => {
@@ -234,6 +255,15 @@ export function VideoPlayer() {
             Show players
           </label>
         )}
+        {people && (
+          <button
+            type="button"
+            onClick={() => setNaming((v) => !v)}
+            className="text-sm text-blue-700 hover:underline"
+          >
+            {naming ? "Close names" : "Name players"}
+          </button>
+        )}
         <Link href="/videos" className="text-sm text-slate-500 hover:underline">
           All videos
         </Link>
@@ -251,6 +281,7 @@ export function VideoPlayer() {
               onTimeUpdate={onTime}
               ball={showBall ? ball : null}
               players={showPlayers ? players : null}
+              names={names}
             />
           ) : (
             <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-slate-900 text-slate-400">
@@ -258,6 +289,13 @@ export function VideoPlayer() {
             </div>
           )}
           </div>
+          {naming && people && (
+            <NameGrid
+              videoId={id}
+              people={people}
+              onSaved={(roster) => setPeople({ ...people, roster })}
+            />
+          )}
           {data?.reference && (
             <ReferenceCard
               reference={data.reference}

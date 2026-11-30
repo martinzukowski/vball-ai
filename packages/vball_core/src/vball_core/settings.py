@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     players_tracking: bool = False
     players_weights: str = "data/models/players/rf-detr-small.pth"  # local path (cache)
     players_model_key: str = "models/players/rf-detr-small.pth"  # in storage, if not cached
+    reid_weights: str = "data/models/reid/osnet_ain_x1_0_ms.pth"  # person re-ID (name grid)
+    reid_model_key: str = "models/reid/osnet_ain_x1_0_ms.pth"
     max_video_duration_s: int = Field(default=4 * 3600, gt=0)
     worker_poll_interval_s: float = Field(default=3.0, gt=0)
     worker_scratch_dir: str | None = None

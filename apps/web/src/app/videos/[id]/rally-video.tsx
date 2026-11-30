@@ -18,6 +18,7 @@ function drawOverlay(
   video: HTMLVideoElement,
   ball: BallTrack | null | undefined,
   players: PlayerTracks | null | undefined,
+  names?: Map<number, string> | null,
 ) {
   const w = video.clientWidth;
   const h = video.clientHeight;
@@ -43,9 +44,19 @@ function drawOverlay(
     const boxes = players.frames[String(f)] ?? players.frames[String(f - 1)] ?? [];
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = "rgba(40,220,90,0.95)";
-    for (const [x0, y0, x1, y1, ours] of boxes) {
-      if (!ours) continue;
+    ctx.font = "600 12px Inter, sans-serif";
+    for (const [x0, y0, x1, y1, ours, track] of boxes) {
+      // With names saved, named people are ours; otherwise the automatic near-side guess.
+      const name = names && names.size > 0 ? names.get(track) : undefined;
+      if (names && names.size > 0 ? !name : !ours) continue;
       ctx.strokeRect(px(x0), py(y0), px(x1) - px(x0), py(y1) - py(y0));
+      if (name) {
+        const tw = ctx.measureText(name).width + 8;
+        ctx.fillStyle = "rgba(40,220,90,0.95)";
+        ctx.fillRect(px(x0), py(y0) - 16, tw, 16);
+        ctx.fillStyle = "#06290f";
+        ctx.fillText(name, px(x0) + 4, py(y0) - 4);
+      }
     }
   }
   if (ball) {
@@ -75,6 +86,7 @@ export function RallyVideo({
   onTimeUpdate,
   ball,
   players,
+  names,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   src: string;
@@ -83,6 +95,7 @@ export function RallyVideo({
   onTimeUpdate: () => void;
   ball?: BallTrack | null;
   players?: PlayerTracks | null;
+  names?: Map<number, string> | null;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -134,12 +147,12 @@ export function RallyVideo({
     }
     let raf = 0;
     const loop = () => {
-      drawOverlay(c, v, ball, players);
+      drawOverlay(c, v, ball, players, names);
       raf = requestAnimationFrame(loop);
     };
     loop();
     return () => cancelAnimationFrame(raf);
-  }, [ball, players, videoRef]);
+  }, [ball, players, names, videoRef]);
 
   function onKey(e: React.KeyboardEvent) {
     const v = videoRef.current;

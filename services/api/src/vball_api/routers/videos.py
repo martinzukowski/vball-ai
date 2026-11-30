@@ -7,7 +7,10 @@ resumes by asking GET /videos/{id}/upload which parts storage already has.
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
@@ -966,3 +969,86 @@ async def get_player_tracks(
     if not key:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no player tracks for this video")
     return BallTrackUrl(url=await to_thread.run_sync(storage.presign_get, str(key), 3600, None))
+
+
+class PeopleOut(BaseModel):
+    """Files for the name grid (all presigned links, valid for an hour)."""
+
+    index_url: str  # {version, dim, photo: {w, h, cols}, tracks: [{id, ours, n}, ...]}
+    photos_url: str  # JPEG sheet: tile i = tracks[i]
+    embeddings_url: str  # int8 rows (dim each): row i = tracks[i]
+    roster_url: str | None  # saved names {people: [{name, tracks: [...]}]}, if any
+
+
+class RosterPerson(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    tracks: list[int] = Field(max_length=5000)
+
+
+class RosterIn(BaseModel):
+    people: list[RosterPerson] = Field(max_length=30)
+
+
+async def _people_base(db: DbSession, user: CurrentUser, video_id: uuid.UUID) -> str:
+    video = await load_owned(db, user, video_id)
+    params = await db.scalar(
+        select(AnalysisRun.params).where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
+    )
+    await db.commit()  # release the row lock taken by load_owned
+    key = (params or {}).get("players_key")
+    if not key:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no players for this video")
+    return str(key).replace("players.json", "")
+
+
+@router.get("/{video_id}/people", response_model=PeopleOut, operation_id="getPeople")
+async def get_people(
+    video_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage
+) -> PeopleOut:
+    base = await _people_base(db, user, video_id)
+
+    def links() -> PeopleOut:
+        if storage.object_size(base + "people.json") is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no name grid for this video yet")
+        roster = base + "roster.json"
+        return PeopleOut(
+            index_url=storage.presign_get(base + "people.json", 3600, None),
+            photos_url=storage.presign_get(base + "people.jpg", 3600, None),
+            embeddings_url=storage.presign_get(base + "people_emb.bin", 3600, None),
+            roster_url=storage.presign_get(roster, 3600, None)
+            if storage.object_size(roster) is not None
+            else None,
+        )
+
+    return await to_thread.run_sync(links)
+
+
+@router.put("/{video_id}/roster", status_code=status.HTTP_204_NO_CONTENT, operation_id="saveRoster")
+async def save_roster(
+    video_id: uuid.UUID, body: RosterIn, user: CurrentUser, db: DbSession, storage: Storage
+) -> None:
+    """Save who's who: each name with the tracked appearances picked for it. Named people are
+    our team (their boxes show their names)."""
+    base = await _people_base(db, user, video_id)
+    names = [p.name.strip() for p in body.people]
+    if len(set(n.lower() for n in names)) != len(names):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "names must be different")
+    data = json.dumps(
+        {
+            "people": [
+                {"name": n, "tracks": sorted(set(p.tracks))}
+                for n, p in zip(names, body.people, strict=True)
+            ]
+        }
+    ).encode()
+
+    def put() -> None:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as f:
+            f.write(data)
+            path = f.name
+        try:
+            storage.upload(path, base + "roster.json", "application/json")
+        finally:
+            os.unlink(path)
+
+    await to_thread.run_sync(put)

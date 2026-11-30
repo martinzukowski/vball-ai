@@ -71,6 +71,7 @@ worker_image = with_source(
             # Our players (RF-DETR + ByteTrack) in the same job; model cached on the volume.
             "VBALL_PLAYERS_TRACKING": "true",
             "VBALL_PLAYERS_WEIGHTS": "/cache/players/rf-detr-small.pth",
+            "VBALL_REID_WEIGHTS": "/cache/reid/osnet_ain_x1_0_ms.pth",  # name grid
         }
     )
     .run_commands("mkdir -p /scratch")

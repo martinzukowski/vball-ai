@@ -172,12 +172,25 @@ def track_players(
     """Detect and track people during rallies on the playback copy, mark our (near-side)
     players and store them as JSON. Failures are logged, not raised (players are extra)."""
     try:
-        from vball_ml.players import FPS, detect_and_track, our_side, to_json
+        from vball_ml.players import (
+            FPS,
+            Appearance,
+            detect_and_track,
+            load_reid,
+            our_side,
+            people_artifacts,
+            reid_embeddings,
+            to_json,
+        )
 
-        weights = Path(settings.players_weights)
-        if not weights.exists():  # first run on this machine: fetch the model from storage
-            weights.parent.mkdir(parents=True, exist_ok=True)
-            storage.download(settings.players_model_key, str(weights))
+        for local, key in (
+            (settings.players_weights, settings.players_model_key),
+            (settings.reid_weights, settings.reid_model_key),
+        ):
+            if not Path(local).exists():  # first run on this machine: fetch from storage
+                Path(local).parent.mkdir(parents=True, exist_ok=True)
+                storage.download(key, local)
+        app = Appearance()
         proxy = work / "proxy_players.mp4"
         with ctx.stage("download_proxy"):
             storage.download(proxy_key, str(proxy))
@@ -186,12 +199,26 @@ def track_players(
                 str(proxy),
                 rallies,
                 settings.players_weights,
-                on_progress=lambda p: ctx.progress(0.5 + 0.45 * p),
+                on_progress=lambda p: ctx.progress(0.5 + 0.4 * p),
+                appearance=app,
             )
             ours, net = our_side(det, FPS, rallies)
         path = work / "players.json"
         path.write_text(json.dumps(to_json(det, ours, net), separators=(",", ":")))
         storage.upload(str(path), out_key, "application/json")
+        # Name grid: who's who (photos + re-ID descriptions per tracked person)
+        with ctx.stage("people"):
+            emb = reid_embeddings(app, load_reid(settings.reid_weights))
+            index, sheet, vecs = people_artifacts(det, ours, app, emb)
+        base = out_key.replace("players.json", "people")
+        for name, data, ctype in (
+            (".json", json.dumps(index, separators=(",", ":")).encode(), "application/json"),
+            (".jpg", sheet, "image/jpeg"),
+            ("_emb.bin", vecs, "application/octet-stream"),
+        ):
+            f = work / f"people{name}"
+            f.write_bytes(data)
+            storage.upload(str(f), base + name, ctype)
         log.info("players_tracked", boxes=len(det.frame), ours=int(ours.sum()))
         return out_key
     except Exception as exc:

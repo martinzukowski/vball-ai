@@ -189,6 +189,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/videos/{video_id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get People */
+        get: operations["getPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/videos/{video_id}/play-area": {
         parameters: {
             query?: never;
@@ -363,6 +380,27 @@ export interface paths {
          * @description Freeze the current (corrected) rallies as ground truth for training and evaluation.
          */
         post: operations["markReviewed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{video_id}/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Roster
+         * @description Save who's who: each name with the tracked appearances picked for it. Named people are
+         *     our team (their boxes show their names).
+         */
+        put: operations["saveRoster"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -664,6 +702,20 @@ export interface components {
             /** Part Numbers */
             part_numbers: number[];
         };
+        /**
+         * PeopleOut
+         * @description Files for the name grid (all presigned links, valid for an hour).
+         */
+        PeopleOut: {
+            /** Embeddings Url */
+            embeddings_url: string;
+            /** Index Url */
+            index_url: string;
+            /** Photos Url */
+            photos_url: string;
+            /** Roster Url */
+            roster_url: string | null;
+        };
         /** PlayAreaIn */
         PlayAreaIn: {
             /** Points */
@@ -798,6 +850,18 @@ export interface components {
             key: string;
             /** Url */
             url: string;
+        };
+        /** RosterIn */
+        RosterIn: {
+            /** People */
+            people: components["schemas"]["RosterPerson"][];
+        };
+        /** RosterPerson */
+        RosterPerson: {
+            /** Name */
+            name: string;
+            /** Tracks */
+            tracks: number[];
         };
         /** StorageUsage */
         StorageUsage: {
@@ -1276,6 +1340,37 @@ export interface operations {
             };
         };
     };
+    getPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     setPlayArea: {
         parameters: {
             query?: never;
@@ -1559,6 +1654,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RalliesOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saveRoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RosterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

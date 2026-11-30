@@ -533,6 +533,42 @@
         "title": "PartUrlsRequest",
         "type": "object"
       },
+      "PeopleOut": {
+        "description": "Files for the name grid (all presigned links, valid for an hour).",
+        "properties": {
+          "embeddings_url": {
+            "title": "Embeddings Url",
+            "type": "string"
+          },
+          "index_url": {
+            "title": "Index Url",
+            "type": "string"
+          },
+          "photos_url": {
+            "title": "Photos Url",
+            "type": "string"
+          },
+          "roster_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster Url"
+          }
+        },
+        "required": [
+          "index_url",
+          "photos_url",
+          "embeddings_url",
+          "roster_url"
+        ],
+        "title": "PeopleOut",
+        "type": "object"
+      },
       "PlayAreaIn": {
         "properties": {
           "points": {
@@ -946,6 +982,47 @@
           "content_type"
         ],
         "title": "ReferenceUploadOut",
+        "type": "object"
+      },
+      "RosterIn": {
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/RosterPerson"
+            },
+            "maxItems": 30,
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people"
+        ],
+        "title": "RosterIn",
+        "type": "object"
+      },
+      "RosterPerson": {
+        "properties": {
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "tracks": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5000,
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "tracks"
+        ],
+        "title": "RosterPerson",
         "type": "object"
       },
       "StorageUsage": {
@@ -1807,6 +1884,54 @@
         ]
       }
     },
+    "/videos/{video_id}/people": {
+      "get": {
+        "operationId": "getPeople",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get People",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
     "/videos/{video_id}/play-area": {
       "put": {
         "description": "Save the play area and re-run rally detection with it.",
@@ -2282,6 +2407,58 @@
           }
         ],
         "summary": "Mark Reviewed",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{video_id}/roster": {
+      "put": {
+        "description": "Save who's who: each name with the tracked appearances picked for it. Named people are\nour team (their boxes show their names).",
+        "operationId": "saveRoster",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Roster",
         "tags": [
           "videos"
         ]
