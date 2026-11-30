@@ -8,6 +8,7 @@ dependencies = [
     "numpy>=2.0",
     "scipy>=1.14",
     "torch>=2.6",
+    "torchvision>=0.29",  # direct so it comes from the same CPU index as torch (rfdetr needs it)
     "transformers>=4.50",
     "pillow>=11.0",
     "rfdetr>=1.12.1",
@@ -17,6 +18,7 @@ dependencies = [
 [tool.uv.sources]
 vball-core = { workspace = true }
 torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

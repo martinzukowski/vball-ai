@@ -60,8 +60,8 @@ worker_image = with_source(
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg")
     .pip_install_from_requirements(str(ROOT / "infra/modal/requirements-worker.txt"))
-    # PyPI's Linux torch wheel is the CUDA build (the repo pins the CPU build for laptops).
-    .pip_install("torch==2.15.0")
+    # PyPI's Linux torch/torchvision wheels are the CUDA builds (the repo pins CPU builds).
+    .pip_install("torch==2.15.0", "torchvision==0.29.2")
     .env(
         {
             "HF_HOME": "/cache/hf",

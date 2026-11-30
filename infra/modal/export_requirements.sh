@@ -3,4 +3,4 @@
 set -e
 cd "$(dirname "$0")/../.."
 uv export --package vball-worker --no-hashes --no-emit-workspace --no-dev --frozen \
-  | grep -v '^torch==' > infra/modal/requirements-worker.txt   # CUDA torch is installed separately
+  | grep -vE '^torch(vision)?==' > infra/modal/requirements-worker.txt   # CUDA builds are installed separately
