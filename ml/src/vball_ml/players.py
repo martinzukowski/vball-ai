@@ -105,16 +105,30 @@ def fit_net(
 
 
 def our_side(
-    d: Detections, fps: float, rallies: Sequence[tuple[float, float]]
+    d: Detections, fps: float, rallies: Sequence[tuple[float, float]], min_frames: int = 15
 ) -> tuple[npt.NDArray[np.bool_], tuple[float, float, float] | None]:
-    """Per detection: is it one of our (near-side) players? Plus the fitted net line."""
+    """Per detection: is it one of our (near-side) players? Plus the whole-video net line.
+
+    The line is refitted for each rally (the camera may be re-aimed or zoomed during a match),
+    falling back to the whole-video line for rallies too short to fit; each track then gets one
+    side by majority vote."""
     rally = in_rallies(d.frame, fps, rallies)
     keep = movers(d, rally, fps)
     net = fit_net(d, keep & rally)
     if net is None:
         return np.zeros(len(d.frame), bool), None
+    margin = np.full(len(d.frame), np.nan, np.float32)
+    t = d.frame / fps
+    for a, b in rallies:
+        in_r = (t >= a) & (t <= b)
+        line = net
+        if len(np.unique(d.frame[in_r & keep])) >= min_frames:
+            line = fit_net(d, in_r & keep) or net
+        nx, ny, c = line
+        margin[in_r] = nx * d.foot[in_r, 0] + ny * d.foot[in_r, 1] - c
+    rest = np.isnan(margin)  # outside rallies: whole-video line
     nx, ny, c = net
-    margin = nx * d.foot[:, 0] + ny * d.foot[:, 1] - c
+    margin[rest] = nx * d.foot[rest, 0] + ny * d.foot[rest, 1] - c
     ours = keep & (margin > 0)
     for k in np.unique(d.track):  # one side per track: majority vote, weighted by distance
         if k < 0:
@@ -127,7 +141,7 @@ def our_side(
 
 FPS = 5.0  # player boxes per second (people move slower than the ball)
 DETECT_THRESHOLD = 0.4
-VERSION = "rfdetr-small-bytetrack-nearside-v1"
+VERSION = "rfdetr-small-bytetrack-nearside-v2"
 
 
 def detect_and_track(
