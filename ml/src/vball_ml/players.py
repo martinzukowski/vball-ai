@@ -141,7 +141,7 @@ def our_side(
 
 FPS = 5.0  # player boxes per second (people move slower than the ball)
 DETECT_THRESHOLD = 0.4
-VERSION = "rfdetr-small-bytetrack-nearside-v3-reid"
+VERSION = "rfdetr-small-bytetrack-nearside-v4-reid-split"
 
 
 def detect_and_track(
@@ -200,7 +200,7 @@ def detect_and_track(
                     tracks_out.append(ids.get(t, -1))
                     boxes_out.append([box[0] / w, box[1] / h, box[2] / w, box[3] / h])
                     if appearance is not None and t >= 0:
-                        appearance.add(ids[t], frames[i0 + j], box)
+                        appearance.add(ids[t], f, frames[i0 + j], box)
         done += b - a
         if callable(on_progress):
             on_progress(done / total)
@@ -224,51 +224,38 @@ def to_json(
     return {"version": VERSION, "fps": FPS, "net": list(net) if net else None, "frames": frames}
 
 
+REID_W, REID_H = 128, 256  # OSNet's input size: crops are resized once, straight to it
+SAMPLE_EVERY = 2  # a crop of every 2nd box of a track (0.4 s at 5 fps), along its whole length
+
+
+@dataclass
+class Sample:
+    frame: int
+    area: float  # box area in pixels (the biggest sample of a piece becomes its photo)
+    crop: npt.NDArray[np.uint8]  # REID_H x REID_W x 3
+
+
 @dataclass
 class Appearance:
-    """Crops of each tracked person: a few spread over the track (to describe how they look) and
-    the biggest one (a photo for the name grid)."""
+    """Crops of each tracked person spread over the whole track: enough to describe how they look,
+    and to notice when the tracker has swapped to someone else part-way through."""
 
-    per_track: int = 6
-    crops: dict[int, list[npt.NDArray[np.uint8]]] = field(default_factory=dict)
+    every: int = SAMPLE_EVERY
+    samples: dict[int, list[Sample]] = field(default_factory=dict)
     seen: dict[int, int] = field(default_factory=dict)
-    photo: dict[int, tuple[float, npt.NDArray[np.uint8]]] = field(default_factory=dict)
 
-    def add(self, track: int, frame: npt.NDArray[np.uint8], box: Any) -> None:
+    def add(self, track: int, frame_index: int, frame: npt.NDArray[np.uint8], box: Any) -> None:
         x0, y0, x1, y1 = (int(v) for v in box)
         if x1 - x0 < 8 or y1 - y0 < 16:
             return
-        crop = frame[max(0, y0) : y1, max(0, x0) : x1]
         n = self.seen.get(track, 0)
         self.seen[track] = n + 1
-        if n % 2 == 0 and len(self.crops.setdefault(track, [])) < self.per_track:
-            self.crops[track].append(_resize(crop, 112, 224))
-        area = float((x1 - x0) * (y1 - y0))
-        if track not in self.photo or area > self.photo[track][0]:
-            self.photo[track] = (area, _resize(crop, 80, 160))
-
-    def embeddings(self, batch: int = 64) -> dict[int, F32]:
-        """Mean DINOv2 (small) CLS embedding of each track's crops, L2-normalised."""
-        import torch
-        from transformers import AutoModel
-
-        from vball_ml.features import MODEL_ID
-
-        dev = "cuda" if torch.cuda.is_available() else "cpu"
-        model = AutoModel.from_pretrained(MODEL_ID).eval().to(dev)
-        mean = torch.tensor([0.485, 0.456, 0.406], device=dev).view(1, 3, 1, 1)
-        std = torch.tensor([0.229, 0.224, 0.225], device=dev).view(1, 3, 1, 1)
-        items = [(t, c) for t, cs in self.crops.items() for c in cs]
-        sums: dict[int, F32] = {}
-        with torch.inference_mode():
-            for i in range(0, len(items), batch):
-                chunk = items[i : i + batch]
-                x = torch.from_numpy(np.stack([c for _, c in chunk])).to(dev)
-                x = (x.permute(0, 3, 1, 2).float() / 255 - mean) / std
-                cls = model(pixel_values=x).last_hidden_state[:, 0].float().cpu().numpy()
-                for (t, _), e in zip(chunk, cls, strict=True):
-                    sums[t] = sums.get(t, np.zeros(len(e), np.float32)) + e
-        return {t: v / (np.linalg.norm(v) + 1e-6) for t, v in sums.items()}
+        if n % self.every:
+            return
+        crop = frame[max(0, y0) : y1, max(0, x0) : x1]
+        self.samples.setdefault(track, []).append(
+            Sample(frame_index, float((x1 - x0) * (y1 - y0)), _resize(crop, REID_W, REID_H))
+        )
 
 
 def _resize(img: npt.NDArray[np.uint8], w: int, h: int) -> npt.NDArray[np.uint8]:
@@ -336,31 +323,147 @@ def load_reid(weights: str) -> Any:
 
 
 def reid_embeddings(app: Appearance, net: Any, batch: int = 64) -> dict[int, F32]:
-    """Mean re-ID embedding per track (L2-normalised): how each person looks, for telling people
-    apart. Measured on HJSC G2S2: much purer people groups than general image features."""
+    """Re-ID embedding of every sample (L2-normalised), per track in sample order: how each person
+    looks, for telling people apart. Measured on HJSC G2S2: much purer people groups than general
+    image features."""
     import torch
 
     dev = next(net.parameters()).device
     mean = torch.tensor([0.485, 0.456, 0.406], device=dev).view(1, 3, 1, 1)
     std = torch.tensor([0.229, 0.224, 0.225], device=dev).view(1, 3, 1, 1)
-    items = [(t, _resize(c, 128, 256)) for t, cs in app.crops.items() for c in cs]
-    sums: dict[int, F32] = {}
+    items = [(t, k) for t, ss in app.samples.items() for k in range(len(ss))]
+    parts: dict[int, list[F32]] = {t: [] for t in app.samples}
     with torch.inference_mode():
         for i in range(0, len(items), batch):
             chunk = items[i : i + batch]
-            x = torch.from_numpy(np.stack([c for _, c in chunk])).to(dev)
+            x = torch.from_numpy(np.stack([app.samples[t][k].crop for t, k in chunk])).to(dev)
             x = (x.permute(0, 3, 1, 2).float() / 255 - mean) / std
             f = torch.nn.functional.normalize(net(x).float(), dim=1).cpu().numpy()
             for (t, _), e in zip(chunk, f, strict=True):
-                sums[t] = sums.get(t, np.zeros(len(e), np.float32)) + e
-    return {t: v / (np.linalg.norm(v) + 1e-6) for t, v in sums.items()}
+                parts[t].append(e)
+    return {t: np.stack(es).astype(np.float32) for t, es in parts.items() if es}
+
+
+# A track whose two parts look less alike than this is two people (the tracker swapped who it
+# follows when they crossed). Measured on HJSC G2S2 (770 tracks, cut points checked by eye):
+# below 0.7 about 9 in 10 cuts were real swaps (white shirt -> black, red -> black), 0.7-0.75
+# about 8 in 10, 0.75-0.8 only about 4 in 10 (mostly one person turning from front to back).
+SPLIT_SIMILARITY = 0.75
+MIN_PIECE = 3  # samples (1.2 s) each side of a split, so one odd crop can't split a track
+
+
+def split_cuts(
+    e: F32, min_similarity: float = SPLIT_SIMILARITY, min_piece: int = MIN_PIECE
+) -> list[int]:
+    """Where a track's samples (rows of ``e``, in time order) change person: the split that makes
+    the mean look of the two sides least alike, if below ``min_similarity``; then the same within
+    each side. Returns sample indices where a new piece starts."""
+
+    def cuts(lo: int, hi: int) -> list[int]:
+        if hi - lo < 2 * min_piece:
+            return []
+        total = e[lo:hi].sum(0)
+        left = np.cumsum(e[lo:hi], 0)
+        best, at = min_similarity, -1
+        for k in range(min_piece, hi - lo - min_piece + 1):
+            x, y = left[k - 1], total - left[k - 1]
+            sim = float(x @ y / (np.linalg.norm(x) * np.linalg.norm(y) + 1e-9))
+            if sim < best:
+                best, at = sim, lo + k
+        if at < 0:
+            return []
+        return [*cuts(lo, at), at, *cuts(at, hi)]
+
+    return cuts(0, len(e))
+
+
+@dataclass
+class Piece:
+    """One person's stretch of a track after splitting: its samples and their embeddings."""
+
+    samples: list[Sample]
+    emb: F32
+
+    @property
+    def look(self) -> F32:
+        v = self.emb.mean(0)
+        return (v / (np.linalg.norm(v) + 1e-6)).astype(np.float32)
+
+    @property
+    def photo(self) -> npt.NDArray[np.uint8]:
+        return max(self.samples, key=lambda s: s.area).crop
+
+
+def split_tracks(
+    d: Detections, app: Appearance, emb: dict[int, F32], **kw: Any
+) -> tuple[Detections, dict[int, Piece]]:
+    """Cut tracks where the person changes (``split_cuts``) and number the pieces as new tracks.
+    Boxes between the last sample of one piece and the first of the next go to the nearer one.
+    Tracks without samples (boxes too small to describe) become unconfirmed (-1)."""
+    track = np.full(len(d.track), -1, np.int64)
+    pieces: dict[int, Piece] = {}
+    next_id = 0
+    for t in sorted(app.samples):
+        ss, e = app.samples[t], emb.get(t)
+        if e is None or len(e) != len(ss) or not ss:
+            continue
+        starts = [0, *split_cuts(e, **kw)]
+        bounds = [-np.inf, *((ss[k - 1].frame + ss[k].frame) / 2 for k in starts[1:]), np.inf]
+        m = d.track == t
+        for j, k in enumerate(starts):
+            end = starts[j + 1] if j + 1 < len(starts) else len(ss)
+            track[m & (d.frame >= bounds[j]) & (d.frame < bounds[j + 1])] = next_id
+            pieces[next_id] = Piece(ss[k:end], e[k:end])
+            next_id += 1
+    return Detections(d.frame, track, d.box), pieces
+
+
+def carry_over(old_frames: dict[str, list[list[int]]], d: Detections) -> dict[int, int]:
+    """Old track id -> new track id, after re-tracking the same video (e.g. with splitting).
+
+    The owner picked tracks by their photo, which is the track's biggest box, so each old track
+    maps to the new track holding that same box (best overlap in that frame, at least 0.7)."""
+    biggest: dict[int, tuple[int, int, list[int]]] = {}
+    for f, boxes in old_frames.items():
+        for b in boxes:
+            t = b[5]
+            area = (b[2] - b[0]) * (b[3] - b[1])
+            if t >= 0 and (t not in biggest or area > biggest[t][0]):
+                biggest[t] = (area, int(f), b[:4])
+    out: dict[int, int] = {}
+    for t, (_, at, box) in biggest.items():
+        rows = np.flatnonzero(d.frame == at)
+        if len(rows) == 0:
+            continue
+        nb = d.box[rows] * 1000
+        ix = np.clip(np.minimum(nb[:, 2], box[2]) - np.maximum(nb[:, 0], box[0]), 0, None)
+        iy = np.clip(np.minimum(nb[:, 3], box[3]) - np.maximum(nb[:, 1], box[1]), 0, None)
+        inter = ix * iy
+        sizes = (nb[:, 2] - nb[:, 0]) * (nb[:, 3] - nb[:, 1])
+        union = sizes + (box[2] - box[0]) * (box[3] - box[1])
+        iou = inter / np.maximum(union - inter, 1e-9)
+        k = int(np.argmax(iou))
+        if iou[k] >= 0.7 and d.track[rows[k]] >= 0:
+            out[t] = int(d.track[rows[k]])
+    return out
+
+
+def carry_roster(roster: dict[str, Any], mapping: dict[int, int]) -> dict[str, Any]:
+    """The owner's names with picked (and ruled-out) tracks renumbered; unmatched ones drop."""
+    people = []
+    for p in roster.get("people", []):
+        tracks = sorted({mapping[t] for t in p.get("tracks", []) if t in mapping})
+        nots = sorted({mapping[t] for t in p.get("not_tracks", []) if t in mapping} - set(tracks))
+        if tracks:
+            people.append({"name": p["name"], "tracks": tracks, "not_tracks": nots})
+    return {"people": people}
 
 
 PHOTO_W, PHOTO_H, SHEET_COLS = 80, 160, 32
 
 
 def people_artifacts(
-    d: Detections, ours: npt.NDArray[np.bool_], app: Appearance, emb: dict[int, F32]
+    d: Detections, ours: npt.NDArray[np.bool_], pieces: dict[int, Piece]
 ) -> tuple[dict[str, Any], bytes, bytes]:
     """For the name grid: (index JSON, photo sheet JPEG, embeddings as int8 bytes).
 
@@ -370,20 +473,20 @@ def people_artifacts(
 
     from PIL import Image
 
-    tracks = [t for t in emb if t in app.photo]
+    tracks = [t for t in pieces if (d.track == t).any()]
     info = {}
     for t in tracks:
         m = d.track == t
-        info[t] = (float(ours[m].mean()) if m.any() else 0.0, int(m.sum()))
+        info[t] = (float(ours[m].mean()), int(m.sum()))
     tracks.sort(key=lambda t: (-round(info[t][0], 1), -info[t][1]))
     rows = max(1, -(-len(tracks) // SHEET_COLS))
     sheet = Image.new("RGB", (SHEET_COLS * PHOTO_W, rows * PHOTO_H), (20, 20, 20))
     for i, t in enumerate(tracks):
-        tile = Image.fromarray(app.photo[t][1]).resize((PHOTO_W, PHOTO_H))
+        tile = Image.fromarray(pieces[t].photo).resize((PHOTO_W, PHOTO_H))
         sheet.paste(tile, ((i % SHEET_COLS) * PHOTO_W, (i // SHEET_COLS) * PHOTO_H))
     buf = io.BytesIO()
     sheet.save(buf, "JPEG", quality=80)
-    vecs = np.stack([emb[t] for t in tracks]) if tracks else np.zeros((0, 512), np.float32)
+    vecs = np.stack([pieces[t].look for t in tracks]) if tracks else np.zeros((0, 512), np.float32)
     q = np.clip(np.round(vecs * 127), -127, 127).astype(np.int8)
     index = {
         "version": VERSION,

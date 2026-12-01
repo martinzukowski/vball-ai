@@ -175,11 +175,14 @@ def track_players(
         from vball_ml.players import (
             FPS,
             Appearance,
+            carry_over,
+            carry_roster,
             detect_and_track,
             load_reid,
             our_side,
             people_artifacts,
             reid_embeddings,
+            split_tracks,
             to_json,
         )
 
@@ -202,14 +205,18 @@ def track_players(
                 on_progress=lambda p: ctx.progress(0.5 + 0.4 * p),
                 appearance=app,
             )
+        # Describe each person along the whole track and cut tracks where the tracker swapped to
+        # someone else, before sides are voted per track and before the name grid is built.
+        with ctx.stage("people"):
+            emb = reid_embeddings(app, load_reid(settings.reid_weights))
+            det, pieces = split_tracks(det, app, emb)
             ours, net = our_side(det, FPS, rallies)
+            index, sheet, vecs = people_artifacts(det, ours, pieces)
+        roster = carry_names(storage, work, out_key, det, carry_over, carry_roster)
         path = work / "players.json"
         path.write_text(json.dumps(to_json(det, ours, net), separators=(",", ":")))
         storage.upload(str(path), out_key, "application/json")
         # Name grid: who's who (photos + re-ID descriptions per tracked person)
-        with ctx.stage("people"):
-            emb = reid_embeddings(app, load_reid(settings.reid_weights))
-            index, sheet, vecs = people_artifacts(det, ours, app, emb)
         base = out_key.replace("players.json", "people")
         for name, data, ctype in (
             (".json", json.dumps(index, separators=(",", ":")).encode(), "application/json"),
@@ -219,10 +226,49 @@ def track_players(
             f = work / f"people{name}"
             f.write_bytes(data)
             storage.upload(str(f), base + name, ctype)
-        log.info("players_tracked", boxes=len(det.frame), ours=int(ours.sum()))
+        if roster is not None:  # last, so names never point at tracks that weren't uploaded
+            f = work / "roster.json"
+            f.write_text(json.dumps(roster))
+            key = out_key.replace("players.json", "roster.json")
+            storage.upload(str(f), key, "application/json")
+        log.info(
+            "players_tracked",
+            names_carried=len(roster["people"]) if roster else 0,
+            boxes=len(det.frame),
+            ours=int(ours.sum()),
+            tracks=len(app.samples),
+            pieces=len(pieces),
+        )
         return out_key
     except Exception as exc:
         log.error("player_tracking_failed", error=type(exc).__name__, detail=str(exc)[:300])
+        return None
+
+
+def carry_names(
+    storage: ObjectStorage,
+    work: Path,
+    out_key: str,
+    det: Any,
+    carry_over: Any,
+    carry_roster: Any,
+) -> dict[str, Any] | None:
+    """Re-tracking renumbers tracks; keep the owner's names by moving each pick to the new track
+    with the same photo. Reads the previous players.json, so call it before uploading the new
+    one. Returns the renumbered roster, or None if there was none (or it couldn't be read, in
+    which case the old file is left alone)."""
+    base = out_key.replace("players.json", "")
+    if storage.object_size(base + "roster.json") is None:
+        return None
+    try:
+        old_players, old_roster = work / "players_old.json", work / "roster_old.json"
+        storage.download(out_key, str(old_players))
+        storage.download(base + "roster.json", str(old_roster))
+        mapping = carry_over(json.loads(old_players.read_text())["frames"], det)
+        roster: dict[str, Any] = carry_roster(json.loads(old_roster.read_text()), mapping)
+        return roster
+    except Exception as exc:  # names are the owner's work: keep the old file, say why
+        log.error("names_not_carried", error=type(exc).__name__, detail=str(exc)[:300])
         return None
 
 

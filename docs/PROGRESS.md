@@ -438,6 +438,20 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   Boxes slide between 5 fps samples. Known limit: ByteTrack sometimes swaps two people inside
   one track (track 5's photo is another player), and the re-ID crops are small; fixing those
   means splitting tracks on appearance change and sharper crops in the worker (Modal redeploy).
+- **Swapped tracks split in the worker (2026-12-01, second PC)**: ByteTrack sometimes swaps
+  who it follows when players cross, and the description came from only the first 2.4 s of a
+  track (6 crops) while the photo could come from anywhere (track 5 described as the owner,
+  pictured as another player). Now `Appearance` keeps a 128x256 crop (OSNet input, one resize)
+  every 0.4 s along the whole track; `split_tracks` cuts a track where the mean look of the two
+  sides is below 0.75 (binary segmentation, >= 3 samples a side); each piece gets its own
+  description and photo; sides are voted after splitting. Re-tracking a video keeps the owner's
+  names: `carry_over` maps each old track to the new piece holding its photo box (re-runs give
+  identical boxes: 1487/1488 on 3 rallies). Verified locally with production's models (OSNet-AIN
+  zoo checkpoint `1SigwBE6...` matches production descriptions at 0.999): 236 cuts in 770
+  tracks; cut points checked by eye (< 0.7 ~9/10 real swaps, 0.7-0.75 ~8/10, 0.75-0.8 ~4/10,
+  mostly front/back turns, so 0.75); all 27 picks carried; held-out naming 25/27 first, 26/27
+  named, 2/27 others (unchanged within noise; that test can't see swaps). Needs a Modal deploy
+  and a players-only re-run (`params {"ball_only": true, "players_only": true}`).
 - Next: owner feedback on names; WASB self-training; faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
