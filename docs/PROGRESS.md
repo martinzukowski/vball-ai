@@ -27,6 +27,21 @@ what comes next. Read this first when picking the project up. Design rationale l
 | M6 Review/correction web UI | Built, then removed from the video page | Owner: the model does the cutting; labels come from reference cuts |
 | M7 Server-side highlights | Done, deployed | Export all/starred rallies as one MP4 |
 | M8 Deployment (Vercel, Supabase, B2, Modal) | Deployed 2026-11-28 | web https://vball-ai-jtsd.vercel.app, API https://vball-ai.vercel.app, processing on Modal (GPU); docs/DEPLOY.md |
+| M9 Labels + datasets | Done (changed) | No hand labelling: Balltime cuts are the labels ("Attach reference cut" on the video page, aligned in the cloud) |
+| M10 Benchmark harness | Done | F1@0.5 vs Balltime on held-out matches/gyms; ml/experiments logs |
+| M11 Feature extraction at scale | Done, deployed | DINOv2 + audio features on the Modal GPU, saved per video for retraining |
+| M12 Train rally model | Done, improving | Production 2026-12-01.922c: 0.909 F1 on the Harry Xu test match (was 0.886); target 0.95 |
+| M13 Integrate, gate, promote | Done, deployed | Model registry; retrains in the cloud when a reference cut is attached, goes live only if not worse |
+| M14 Court keypoints + homography | Replaced for now | Court area learned per video from rally times (ball) and a net line fitted per rally (players); no keypoint model |
+| M15 Players: detection, tracking, sides | Done, deployed | RF-DETR Small + ByteTrack, our (near) side only, bystanders dropped, swapped tracks split |
+| M16 Ball tracking | In progress | WASB on tiles + path linking + arc fill live; self-trained detector (round 1) beats the old one on held-out gyms (ball shown 72-82% vs 43-66% of rally time); rollout pending |
+| M17 Overlays, serve side, point winner, sets | Partly | Ball + player overlays in the player are done; serve side / point winner / sets not started |
+| M18 Touch (contact) detection | Next | Ball direction changes + nearest named player + rules; no hand labels |
+| M19 Action types (serve, pass, set, attack, block, dig) | Not started | From touch order within a rally + ball path + court position |
+| M20 Who's who | Done for one video | Name grid (pick photos, look-alikes refill) live; remembering names across matches is next |
+| M21 Stats engine + stats page | Not started | Our named players only; each number links to its clips |
+| M22 Player highlights (+ fixes) | Not started | "All of Martin's touches" reels; quick fixes only where needed |
+| Phase 5 Hardening | Partly | fp16 batching done; next: faster ball tracking (~20 min per match), cost tracking, backups |
 
 ## Log
 
