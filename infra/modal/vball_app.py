@@ -287,6 +287,118 @@ def retrain(publish: bool = True) -> dict[str, Any]:
     return result
 
 
+BALL = "/data/ball"  # on vball-data: originals/<match>.mp4, base/, cands/<tag>/, clips/, models/
+
+
+def _ball_net(tag: str) -> Any:
+    from vball_ml.ball import load_wasb
+
+    if tag == "base":
+        return load_wasb(f"{BALL}/base/wasb_volleyball_best.pth.tar")
+    return load_wasb(f"{BALL}/models/{tag}.pth")
+
+
+def _ball_cands(tag: str, name: str) -> Any:
+    """Candidates for one match with one detector (cached on the volume)."""
+    import numpy as np
+
+    from vball_ml.ball import track
+
+    out = Path(f"{BALL}/cands/{tag}/{name}.npz")
+    if not out.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        t = track(f"{BALL}/originals/{name}.mp4", _ball_net(tag))
+        np.savez_compressed(out, candidates=t["candidates"], fps=t["fps"])
+        data.commit()
+    return np.load(out)["candidates"]
+
+
+@app.function(
+    image=worker_image, volumes={"/data": data}, gpu="T4", cpu=4.0, memory=16384, timeout=3 * 3600
+)
+def ball_prepare(name: str, tag: str = "base") -> dict[str, Any]:
+    """Track a match with detector ``tag``, turn its rally paths into pseudo-labels, save clips."""
+    from vball_ml import ball_train as bt
+    from vball_ml.ball import FPS
+
+    cands = _ball_cands(tag, name)
+    rallies = bt.rallies_of(Path("/data/ml/references"), name)
+    x, y, kind = bt.pseudo_labels(cands, FPS, rallies)
+    out = Path(f"{BALL}/clips/{tag}/{name}.npz")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    stats = bt.dump_clips(f"{BALL}/originals/{name}.mp4", x, y, kind, out)
+    data.commit()
+    return {"match": name, **stats}
+
+
+@app.function(
+    image=worker_image, volumes={"/data": data}, gpu="T4", cpu=8.0, memory=32768, timeout=3 * 3600
+)
+def ball_finetune(tag: str, train: list[str], steps: int = 3000, labels: str = "base") -> str:
+    """Fine-tune WASB (from the pretrained weights) on the clips of the ``train`` matches."""
+    from vball_ml import ball_train as bt
+
+    data.reload()
+    net = _ball_net("base").train()
+    files = [Path(f"{BALL}/clips/{labels}/{n}.npz") for n in train]
+    bt.finetune(net, files, steps=steps, on_log=lambda s: print(tag, s, flush=True))
+    Path(f"{BALL}/models").mkdir(parents=True, exist_ok=True)
+    bt.save_weights(net, Path(f"{BALL}/models/{tag}.pth"))
+    data.commit()
+    return tag
+
+
+@app.function(
+    image=worker_image, volumes={"/data": data}, gpu="T4", cpu=4.0, memory=16384, timeout=3 * 3600
+)
+def ball_eval(tag: str, name: str) -> dict[str, Any]:
+    """Old vs fine-tuned detector on one match (meant to be from a gym not trained on)."""
+    from vball_ml import ball_train as bt
+    from vball_ml.ball import FPS
+
+    data.reload()
+    base, new = _ball_cands("base", name), _ball_cands(tag, name)
+    rallies = bt.rallies_of(Path("/data/ml/references"), name)
+    row: dict[str, Any] = {"tag": tag, "match": name, **bt.compare(base, new, FPS, rallies)}
+    sheet = Path(f"{BALL}/sheets/{tag}__{name}.jpg")
+    sheet.parent.mkdir(parents=True, exist_ok=True)
+    row["new_high_frames"] = bt.contact_sheet(
+        f"{BALL}/originals/{name}.mp4", base, new, FPS, rallies, sheet
+    )
+    data.commit()
+    return {k: (float(v) if hasattr(v, "item") else v) for k, v in row.items()}
+
+
+@app.function(image=worker_image, volumes={"/data": data}, timeout=6 * 3600)
+def ball_selftrain(steps: int = 3000, round_tag: str = "st1") -> list[dict[str, Any]]:
+    """Self-train the ball detector, judged across gyms: train on one gym, test on the other.
+    Runs entirely in the cloud (the laptop can sleep); results go to /data/ball/log.jsonl.
+
+    python -c "import modal; modal.Function.from_name('vball', 'ball_selftrain').spawn()"
+    """
+    import json
+
+    from vball_ml.ball_train import GYMS
+
+    names = sorted(GYMS)
+    for s in ball_prepare.map(names):
+        print("prepared", s, flush=True)
+    folds = {}
+    for gym in sorted(set(GYMS.values())):
+        folds[f"{round_tag}_{gym}"] = [n for n in names if GYMS[n] == gym]
+    tags = list(ball_finetune.starmap([(t, tr, steps) for t, tr in folds.items()]))
+    jobs = [(t, n) for t in tags for n in names if n not in folds[t]]
+    rows = []
+    for row in ball_eval.starmap(jobs, order_outputs=False):
+        print(json.dumps(row), flush=True)
+        rows.append(row)
+        data.reload()
+        with open(f"{BALL}/log.jsonl", "a", encoding="utf-8") as f:
+            print(json.dumps(row), file=f)
+        data.commit()
+    return rows
+
+
 def recut_all() -> None:
     """Queue rally analysis for every ready video with the new production model (saved model
     inputs are reused, so this takes seconds per video on the GPU)."""
