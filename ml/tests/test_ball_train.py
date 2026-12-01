@@ -26,8 +26,10 @@ def arc_scene() -> tuple[np.ndarray, list[tuple[float, float]]]:
 def test_pseudo_labels_keep_rally_path_and_mark_filled_peak() -> None:
     c, rallies = arc_scene()
     x, y, kind = pseudo_labels(c, 30.0, rallies)
-    assert (kind[:25] == 0).all() and np.isnan(x[:25]).all()  # dead time never labelled
-    assert (kind[30:49] == 1).all() and (kind[72:90] == 1).all()  # detections on the path
+    assert (kind[:25] == 0).all()
+    assert np.isnan(x[:25]).all()
+    assert (kind[30:49] == 1).all()
+    assert (kind[72:90] == 1).all()
     assert (kind[49:72] == 2).all()  # the lost peak, filled by the arc
     assert np.nanmin(y) < 0.2  # the peak is high in the frame
 
@@ -40,7 +42,8 @@ def test_compare_counts_new_detections_at_filled_peak() -> None:
     peak = kind == 2
     new[peak, 0, 0], new[peak, 0, 1], new[peak, 0, 2] = x[peak], y[peak], 0.8
     row = compare(c, new, 30.0, rallies)
-    assert row["arc_confirmed"] == 1.0 and row["anchors_kept"] == 1.0
+    assert row["arc_confirmed"] == 1.0
+    assert row["anchors_kept"] == 1.0
     assert compare(c, c, 30.0, rallies)["arc_confirmed"] == 0.0
 
 
