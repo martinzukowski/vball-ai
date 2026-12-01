@@ -120,8 +120,9 @@ def track_ball(
     out_key: str,
     rallies: list[tuple[float, float]] | None = None,
 ) -> str | None:
-    """Run WASB on the full-resolution original and store the ball path as JSON. Failures are
-    logged, not raised: rallies are the main result, the ball path is extra."""
+    """Run WASB on the full-resolution original (or the playback copy once the original is gone)
+    and store the ball path as JSON. Failures are logged, not raised: rallies are the main
+    result, the ball path is extra."""
     try:
         from vball_ml.ball import FPS, best_path, load_wasb, to_json, track
 
@@ -519,7 +520,8 @@ def run_ball_only(
     ctx: JobContext, settings: Settings, storage: ObjectStorage, video: Video, duration: float
 ) -> JobResult:
     """Ball path for a video whose rallies are already done: track on the full-resolution
-    original, attach the path to the active analysis, then delete the original."""
+    original (the playback copy if it's gone), attach the path to the active analysis, then
+    delete the original."""
     with ctx.engine.connect() as conn:
         run = conn.execute(
             select(AnalysisRun.id, AnalysisRun.params).where(
@@ -538,8 +540,12 @@ def run_ball_only(
         return relink_ball(ctx, storage, video, run.params or {}, rallies, settings)
     run_id = run.id
     do_ball = not ctx.job.params.get("players_only")
-    if do_ball and video.original_deleted_at is not None:
-        raise InvalidMediaError("The original video is no longer available for ball tracking.")
+    # The original is deleted once the ball has been tracked; re-tracking (e.g. with a better
+    # detector) then reads the 720p playback copy, decoded to the same 1024x576 frames.
+    had_original = video.original_deleted_at is None
+    ball_source = video.original_key if had_original else video.proxy_key
+    if do_ball and not ball_source:
+        raise InvalidMediaError("No video file is available for ball tracking.")
     added: dict[str, str] = {}
     with tempfile.TemporaryDirectory(dir=settings.worker_scratch_dir, prefix="ball-") as tmp:
         if do_ball:
@@ -547,7 +553,7 @@ def run_ball_only(
                 ctx,
                 settings,
                 storage,
-                video.original_key,
+                str(ball_source),
                 Path(tmp),
                 duration,
                 f"artifacts/{video.owner_id}/{video.id}/{run_id}/ball.json",
@@ -556,7 +562,9 @@ def run_ball_only(
             if key is None:  # keep the original so a later run can try again
                 raise RuntimeError("ball tracking failed")
             added["ball_key"] = key
-        if settings.players_tracking and video.proxy_key and rallies:
+        # "no_players": re-track the ball only (e.g. a new ball detector), keep the players
+        do_players = settings.players_tracking and not ctx.job.params.get("no_players")
+        if do_players and video.proxy_key and rallies:
             pkey = track_players(
                 ctx,
                 settings,
@@ -580,7 +588,7 @@ def run_ball_only(
         )
 
     def delete_original() -> None:
-        if settings.keep_originals or not do_ball:
+        if settings.keep_originals or not do_ball or not had_original:
             return
         try:
             storage.delete(video.original_key)

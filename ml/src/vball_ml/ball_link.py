@@ -8,10 +8,16 @@
    rewards confident detections in the court's area and penalises jumps a real ball can't make
    between frames. A neighbouring court's ball can't take over the path because getting there
    would need an impossible jump.
+3. Fixtures (``drop_fixtures``): spots where a "ball" sits perfectly still for a while, again and
+   again across minutes (a hoop bracket, a hook, a light), are removed before linking.
+4. Excursions (``drop_spurs``): a few frames on another ball between two longer stretches of
+   ours, far from both, are removed after linking.
 """
 
 from __future__ import annotations
 
+import math
+from collections import defaultdict
 from collections.abc import Sequence
 
 import numpy as np
@@ -110,3 +116,91 @@ def link(
             px[i], py[i] = x[i, state], y[i, state]
         state = int(back[i, state])
     return px, py
+
+
+def _still(cands: F32, win: int = 7, need: int = 10, r: float = 0.003) -> npt.NDArray[np.bool_]:
+    """Candidates with another candidate within ``r`` (frame widths, ~3 px at 1024) in at least
+    ``need`` of the ``win`` frames either side: not moving."""
+    n, k, _ = cands.shape
+    x, y = cands[..., 0], cands[..., 1]
+    count = np.zeros((n, k), np.int64)
+    for o in range(-win, win + 1):
+        if o == 0:
+            continue
+        a = slice(max(0, -o), n - max(0, o))
+        b = slice(max(0, o), n - max(0, -o))
+        dx = (x[a][:, :, None] - x[b][:, None, :]) * ASPECT
+        dy = y[a][:, :, None] - y[b][:, None, :]
+        d = np.nan_to_num(np.hypot(dx, dy) / ASPECT, nan=9.0).min(2)
+        count[a] += d < r
+    return (count >= need) & ~np.isnan(x)
+
+
+def drop_fixtures(
+    cands: F32,
+    fps: float,
+    cell: float = 0.005,
+    min_s: float = 1.0,
+    min_minutes: int = 2,
+) -> F32:
+    """Remove candidates at fixed spots the detector mistakes for a ball: where candidates sit
+    still (``_still``) for ``min_s`` seconds in total, in at least ``min_minutes`` different
+    minutes (and the 8 cells around). A ball in play never rests in the same spot like that.
+    Held-out matches (new detector): 0-4 spots per match, 99.3%+ of old confident detections
+    kept, path jumps on TFC 4.8 -> 3.1, 10.2 -> 8.7, 4.9 -> 3.6 per 1000 rally frames."""
+    still = _still(cands)
+    cx = np.floor(np.nan_to_num(cands[..., 0]) / cell).astype(np.int64)
+    cy = np.floor(np.nan_to_num(cands[..., 1]) / (cell * ASPECT)).astype(np.int64)
+    key = cx * 10000 + cy
+    frames: dict[int, set[int]] = defaultdict(set)
+    for i, j in zip(*np.nonzero(still), strict=True):
+        frames[int(key[i, j])].add(int(i))
+    minute = int(60 * fps)
+    spots: set[int] = set()
+    for kk, fs in frames.items():
+        if len(fs) >= min_s * fps and len({f // minute for f in fs}) >= min_minutes:
+            gx, gy = divmod(kk, 10000)
+            spots.update((gx + dx) * 10000 + gy + dy for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+    if not spots:
+        return cands
+    out = cands.copy()
+    out[~np.isnan(cands[..., 0]) & np.isin(key, list(spots))] = np.nan
+    return out
+
+
+def _runs(x: F32) -> list[tuple[int, int]]:
+    """(first, last) frame of each stretch of consecutive positions."""
+    seen = ~np.isnan(x)
+    edges = np.diff(np.concatenate([[0], seen.astype(np.int8), [0]]))
+    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1) - 1
+    return list(zip(starts.tolist(), ends.tolist(), strict=True))
+
+
+def drop_spurs(
+    x: F32, y: F32, max_len: int = 10, max_gap: int = 8, dist: float = 0.12
+) -> tuple[F32, F32]:
+    """Remove short excursions to another ball: a stretch of at most ``max_len`` frames whose
+    neighbouring stretches (within ``max_gap`` frames) are all more than ``dist`` frame widths
+    away, at least one of them longer. On 6 held-out matches path jumps fell about 3x (e.g. TFC
+    finals 3.6 -> 1.1 per 1000 rally frames) for 1-2 points of coverage."""
+    x, y = x.copy(), y.copy()
+    runs = _runs(x)
+
+    def far(a: int, b: int) -> bool:
+        return math.hypot((x[a] - x[b]) * ASPECT, y[a] - y[b]) / ASPECT > dist
+
+    drop = []
+    for i, (s, e) in enumerate(runs):
+        if e - s + 1 > max_len:
+            continue
+        near = []
+        if i > 0 and s - runs[i - 1][1] <= max_gap:
+            near.append((runs[i - 1], far(runs[i - 1][1], s)))
+        if i + 1 < len(runs) and runs[i + 1][0] - e <= max_gap:
+            near.append((runs[i + 1], far(e, runs[i + 1][0])))
+        if near and all(f for _, f in near) and any(b - a > e - s for (a, b), _ in near):
+            drop.append((s, e))
+    for s, e in drop:
+        x[s : e + 1] = np.nan
+        y[s : e + 1] = np.nan
+    return x, y

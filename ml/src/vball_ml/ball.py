@@ -31,7 +31,7 @@ FPS = 30.0
 THRESHOLD = 0.5
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
-VERSION = "wasb-volleyball-tiled6-30fps-linked-arcs-v3"
+VERSION = "wasb-selftrained1-tiled6-30fps-linked-arcs-nofixtures-v4"
 
 
 class _Cfg(dict):  # type: ignore[type-arg]
@@ -278,11 +278,12 @@ def best_path(cands: F32, fps: float, rallies: list[tuple[float, float]]) -> tup
     """One flight path from the candidates: Viterbi linking with the video's learned court
     area (from its rally times), then short gaps filled. On HJSC G2S2 (31k frames) this took
     impossible jumps (wrong-court switches) from 4.3% to 0% and rally coverage 57% -> 59%."""
-    from vball_ml.ball_link import court_prior, link
+    from vball_ml.ball_link import court_prior, drop_fixtures, drop_spurs, link
 
+    cands = drop_fixtures(cands, fps)
     prior = court_prior(cands, fps, rallies) if rallies else None
     # arcs: peaks lost against a bright ceiling (HJSC G2S2: rally coverage 58.6% -> 62.0%)
-    return fill_arcs(*fill_gaps(*link(cands, prior)), fps)
+    return fill_arcs(*fill_gaps(*drop_spurs(*link(cands, prior))), fps)
 
 
 def fill_arcs(

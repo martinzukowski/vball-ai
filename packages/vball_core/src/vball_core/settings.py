@@ -74,7 +74,9 @@ class Settings(BaseSettings):
     # Ball tracking (WASB on the full-resolution original) during rally analysis. When on,
     # ingest leaves the original for the analysis job, which deletes it after tracking.
     ball_tracking: bool = False
-    ball_model_key: str = "models/ball/wasb_volleyball_best.pth.tar"
+    # Self-trained on our 6 matches (vball_ml.ball_train, round 1); pretrained WASB was
+    # models/ball/wasb_volleyball_best.pth.tar.
+    ball_model_key: str = "models/ball/wasb_vball_selftrained1.pth"
     # Our team's players (RF-DETR + ByteTrack, near side) in the same background job.
     players_tracking: bool = False
     players_weights: str = "data/models/players/rf-detr-small.pth"  # local path (cache)

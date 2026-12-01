@@ -54,3 +54,33 @@ def test_arc_fills_a_lost_peak() -> None:
     _, fy = fill_arcs(xg, yg, fps=30.0)
     assert not np.isnan(fy[lost]).any()
     assert np.abs(fy[lost] - y[lost]).max() < 0.005
+
+
+def test_fixture_that_never_moves_is_dropped() -> None:
+    from vball_ml.ball_link import drop_fixtures
+
+    n = 30 * 200  # 200 s at 30 fps
+    c = np.full((n, 4, 3), np.nan, np.float32)
+    t = np.arange(n)
+    c[:, 0, 0] = 0.3 + 0.2 * np.sin(t / 15)  # the ball, always moving
+    c[:, 0, 1] = 0.5 + 0.2 * np.cos(t / 11)
+    c[:, 0, 2] = 0.8
+    on = (t // 60) % 4 == 0  # a hoop bracket, seen for 2 s every 8 s, perfectly still
+    c[on, 1, 0], c[on, 1, 1], c[on, 1, 2] = 0.8, 0.1, 0.6
+    out = drop_fixtures(c, 30.0)
+    assert np.isnan(out[on, 1, 0]).all()
+    assert not np.isnan(out[:, 0, 0]).any()  # the moving ball is untouched
+
+
+def test_short_excursion_to_another_ball_is_dropped() -> None:
+    from vball_ml.ball_link import drop_spurs
+
+    x = np.full(60, np.nan, np.float32)
+    y = np.full(60, np.nan, np.float32)
+    x[0:25], y[0:25] = np.linspace(0.30, 0.40, 25), 0.5  # our ball
+    x[26:29], y[26:29] = 0.90, 0.4  # 3 frames on a ball on the next court
+    x[30:60], y[30:60] = np.linspace(0.41, 0.50, 30), 0.5  # our ball again
+    sx, _ = drop_spurs(x, y)
+    assert np.isnan(sx[26:29]).all()
+    assert not np.isnan(sx[0:25]).any()
+    assert not np.isnan(sx[30:60]).any()

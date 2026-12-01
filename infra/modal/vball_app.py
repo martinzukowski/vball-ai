@@ -390,6 +390,22 @@ def ball_eval(tag: str, name: str) -> dict[str, Any]:
     return {k: (float(v) if hasattr(v, "item") else v) for k, v in row.items()}
 
 
+@app.function(
+    image=worker_image,
+    volumes={"/data": data},
+    gpu="T4",
+    cpu=4.0,
+    memory=16384,
+    timeout=3 * 3600,
+    max_containers=BALL_GPUS,
+)
+def ball_track(tag: str, name: str) -> str:
+    """Candidates for one video on the volume (ball/originals/<name>.mp4) with detector ``tag``."""
+    data.reload()
+    _ball_cands(tag, name)
+    return f"{BALL}/cands/{tag}/{name}.npz"
+
+
 @app.function(image=worker_image, volumes={"/data": data}, timeout=6 * 3600)
 def ball_selftrain(steps: int = 3000, round_tag: str = "st1") -> list[dict[str, Any]]:
     """Self-train the ball detector, judged across gyms: train on one gym, test on the other.
