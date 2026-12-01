@@ -34,7 +34,7 @@ what comes next. Read this first when picking the project up. Design rationale l
 | M13 Integrate, gate, promote | Done, deployed | Model registry; retrains in the cloud when a reference cut is attached, goes live only if not worse |
 | M14 Court keypoints + homography | Replaced for now | Court area learned per video from rally times (ball) and a net line fitted per rally (players); no keypoint model |
 | M15 Players: detection, tracking, sides | Done, deployed | RF-DETR Small + ByteTrack, our (near) side only, bystanders dropped, swapped tracks split |
-| M16 Ball tracking | In progress | WASB on tiles + path linking + arc fill live; self-trained detector (round 1) beats the old one on held-out gyms (ball shown 72-82% vs 43-66% of rally time); rollout pending |
+| M16 Ball tracking | Done, improving | Self-trained detector (round 1) live since 2026-12-01: ball shown 72-82% of rally time on held-out gyms vs 43-66%; fixtures and brief jumps filtered |
 | M17 Overlays, serve side, point winner, sets | Partly | Ball + player overlays in the player are done; serve side / point winner / sets not started |
 | M18 Touch (contact) detection | Next | Ball direction changes + nearest named player + rules; no hand labels |
 | M19 Action types (serve, pass, set, attack, block, dig) | Not started | From touch order within a rally + ball path + court position |
@@ -474,7 +474,19 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   was often someone crossing in front, so photos showed the wrong player); the web naming bar is
   0.03 for "-split" pipelines (held-out picks: named 26/27, best other 1/27; 0.01 would wrongly
   name others 3/27), 0.01 for older videos.
-- Next: owner feedback on names; WASB self-training; faster ball job (~20 min/match); names
+- **Ball self-training round 1 (2026-12-01)**: `vball_ml.ball_train` turns the linked +
+  arc-filled path inside Balltime rally times into pseudo-labels and fine-tunes WASB on 3-frame
+  tile clips (6 matches, originals on volume `vball-data` under `ball/`). Cross-gym test (train
+  HJSC -> test TFC and back): ball shown 72-82% of rally time vs 43-66%, 99%+ of old confident
+  detections kept, the new detector *detects* 54-69% of peaks the old path only filled in.
+  Crops checked by eye: HJSC dome 24/24 real ball; TFC false hits were still fixtures, fixed by
+  `drop_fixtures`; brief jumps to other courts fixed by `drop_spurs` (jumps ~3x fewer). Final
+  model trained on all 6 = `models/ball/wasb_vball_selftrained1.pth`. Re-tracking without the
+  original reads the 720p playback copy (G2S2: 72% vs 80% from the original, old 62%);
+  `no_players` skips players. Live; HJSC G2S2 + Alan Song re-tracked; owner: "looks good".
+  Cost note: tracking 6 matches on 6 GPUs at once triggered a Modal GPU-limit email and ~$3.5;
+  training functions now cap at 3 GPUs. Next round: track only rally time, smaller machines.
+- Next: owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
 ## Decisions to remember
