@@ -4,6 +4,8 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 
 import { formatDuration } from "@/lib/format";
 
+import { type Named, labelBoxes } from "./people";
+
 const HIDE_AFTER_MS = 2500;
 const TRAIL = 15; // frames of ball path drawn behind the current position (0.5 s at 30 fps)
 
@@ -18,7 +20,7 @@ function drawOverlay(
   video: HTMLVideoElement,
   ball: BallTrack | null | undefined,
   players: PlayerTracks | null | undefined,
-  names?: Map<number, string> | null,
+  names?: Map<number, Named> | null,
 ) {
   const w = video.clientWidth;
   const h = video.clientHeight;
@@ -45,10 +47,11 @@ function drawOverlay(
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = "rgba(40,220,90,0.95)";
     ctx.font = "600 12px Inter, sans-serif";
-    for (const [x0, y0, x1, y1, ours, track] of boxes) {
+    const named = names && names.size > 0 ? labelBoxes(boxes, names) : null;
+    for (const [k, [x0, y0, x1, y1, ours]] of boxes.entries()) {
       // With names saved, named people are ours; otherwise the automatic near-side guess.
-      const name = names && names.size > 0 ? names.get(track) : undefined;
-      if (names && names.size > 0 ? !name : !ours) continue;
+      const name = named ? named[k] : undefined;
+      if (named ? !name : !ours) continue;
       ctx.strokeRect(px(x0), py(y0), px(x1) - px(x0), py(y1) - py(y0));
       if (name) {
         const tw = ctx.measureText(name).width + 8;
@@ -95,7 +98,7 @@ export function RallyVideo({
   onTimeUpdate: () => void;
   ball?: BallTrack | null;
   players?: PlayerTracks | null;
-  names?: Map<number, string> | null;
+  names?: Map<number, Named> | null;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);

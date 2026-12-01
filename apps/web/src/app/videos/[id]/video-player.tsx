@@ -79,7 +79,10 @@ export function VideoPlayer() {
   const [showPlayers, setShowPlayers] = useState(false);
   const [people, setPeople] = useState<People | null>(null);
   const [naming, setNaming] = useState(false);
-  const names = useMemo(() => (people ? namesByTrack(people) : null), [people]);
+  const names = useMemo(
+    () => (people ? namesByTrack(people, players?.frames) : null),
+    [people, players],
+  );
 
   // Name grid files (photos + re-ID descriptions + saved names), if this video has them.
   useEffect(() => {

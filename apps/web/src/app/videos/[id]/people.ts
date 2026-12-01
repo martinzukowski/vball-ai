@@ -16,6 +16,13 @@ export type People = {
 };
 
 export const MATCH = 0.7; // unpicked appearances this similar to a named person get their name
+const PICKED = 2; // score of an appearance the owner picked (beats any similarity)
+
+/** A name for one tracked appearance: picked by the owner, or a look-alike with its similarity. */
+export type Named = { name: string; score: number };
+
+/** Player boxes per sampled frame: [x0, y0, x1, y1, ours, track]. */
+export type Frames = Record<string, number[][]>;
 
 export async function loadPeople(urls: {
   index_url: string;
@@ -62,29 +69,73 @@ export function rowOf(p: People): Map<number, number> {
   return new Map(p.index.tracks.map((t, i) => [t.id, i]));
 }
 
-/** Track id -> name: picked appearances, plus unpicked ones clearly closest to one named person. */
-export function namesByTrack(p: People): Map<number, string> {
+/** Sampled frames each track appears in. */
+export function framesByTrack(frames: Frames): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  for (const [f, boxes] of Object.entries(frames))
+    for (const b of boxes) {
+      const t = b[5];
+      if (t < 0) continue;
+      let s = out.get(t);
+      if (!s) out.set(t, (s = new Set()));
+      s.add(f);
+    }
+  return out;
+}
+
+/** Track id -> name: picked appearances, plus unpicked ones clearly closest to one named person.
+
+    Teammates in the same kit look alike, so similarity alone would hand one name to the whole
+    team. With the player boxes known (`frames`), an appearance that is on screen at the same
+    time as one the owner picked for a name is someone else, so it never gets that name. */
+export function namesByTrack(p: People, frames?: Frames | null): Map<number, Named> {
   const rows = rowOf(p);
-  const out = new Map<number, string>();
-  const looks = p.roster.people.map((person) => ({
-    name: person.name,
-    c: centroid(
-      p,
-      person.tracks.map((t) => rows.get(t)).filter((r): r is number => r !== undefined),
-    ),
-  }));
-  for (const person of p.roster.people) for (const t of person.tracks) out.set(t, person.name);
+  const out = new Map<number, Named>();
+  const seen = frames ? framesByTrack(frames) : null;
+  const looks = p.roster.people.map((person) => {
+    const busy = new Set<string>(); // frames where a picked appearance of this person is on screen
+    for (const t of person.tracks) for (const f of seen?.get(t) ?? []) busy.add(f);
+    return {
+      name: person.name,
+      busy,
+      c: centroid(
+        p,
+        person.tracks.map((t) => rows.get(t)).filter((r): r is number => r !== undefined),
+      ),
+    };
+  });
+  for (const person of p.roster.people)
+    for (const t of person.tracks) out.set(t, { name: person.name, score: PICKED });
   if (looks.length === 0) return out;
   p.index.tracks.forEach((t, i) => {
     if (out.has(t.id)) return;
+    const mine = seen?.get(t.id);
     let best = -1;
     let name = "";
     for (const l of looks) {
+      if (mine && [...mine].some((f) => l.busy.has(f))) continue; // on screen with them
       const s = similarity(p, i, l.c);
       if (s > best) [best, name] = [s, l.name];
     }
-    if (best >= MATCH) out.set(t.id, name);
+    if (best >= MATCH) out.set(t.id, { name, score: best });
   });
+  return out;
+}
+
+/** Names for one frame's boxes: each name on at most one box (one person can't be in two
+    places), given to the box most likely to be them. */
+export function labelBoxes(boxes: number[][], names: Map<number, Named>): (string | undefined)[] {
+  const order = boxes
+    .map((b, i) => ({ i, n: names.get(b[5]) }))
+    .filter((x): x is { i: number; n: Named } => x.n !== undefined)
+    .sort((a, b) => b.n.score - a.n.score);
+  const used = new Set<string>();
+  const out: (string | undefined)[] = boxes.map(() => undefined);
+  for (const { i, n } of order) {
+    if (used.has(n.name)) continue;
+    used.add(n.name);
+    out[i] = n.name;
+  }
   return out;
 }
 

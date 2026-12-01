@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type People, diverse, moreLike, namesByTrack } from "./people";
+import { type People, diverse, labelBoxes, moreLike, namesByTrack } from "./people";
 
 // 6 tracks in 2-D "looks": tracks 10-12 are one person (near x), 20-22 another (near y)
 function people(roster: People["roster"] = { people: [] }): People {
@@ -41,8 +41,31 @@ describe("name grid matching", () => {
 
   it("names picked tracks and confident look-alikes only", () => {
     const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }));
-    expect(names.get(10)).toBe("Martin");
-    expect(names.get(12)).toBe("Martin"); // looks like him
+    expect(names.get(10)?.name).toBe("Martin");
+    expect(names.get(12)?.name).toBe("Martin"); // looks like him
     expect(names.has(20)).toBe(false); // someone else
+  });
+
+  // The owner's report: one name typed, one photo picked, and every teammate's box got the name.
+  const box = (track: number) => [0, 0, 10, 10, 1, track];
+
+  it("never gives a name to someone on screen at the same time as the picked person", () => {
+    const frames = { "0": [box(10), box(11)], "1": [box(10), box(12)], "50": [box(12)] };
+    const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }), frames);
+    expect(names.has(11)).toBe(false); // next to Martin, so not Martin, however alike
+    expect(names.has(12)).toBe(false); // also seen next to him in frame 1
+  });
+
+  it("still names a look-alike from a moment the picked person isn't on screen", () => {
+    const frames = { "0": [box(10)], "50": [box(11)] };
+    const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }), frames);
+    expect(names.get(11)?.name).toBe("Martin");
+  });
+
+  it("puts each name on one box per frame: the picked one, else the closest look-alike", () => {
+    const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }));
+    expect(labelBoxes([box(12), box(10), box(11)], names)).toEqual([undefined, "Martin", undefined]);
+    expect(labelBoxes([box(12), box(11)], names)).toEqual([undefined, "Martin"]); // 11 is closer
+    expect(labelBoxes([box(20), box(-1)], names)).toEqual([undefined, undefined]);
   });
 });
