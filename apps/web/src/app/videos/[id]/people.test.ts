@@ -83,10 +83,4 @@ describe("name grid matching", () => {
     const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }), frames);
     expect(names.has(12)).toBe(false);
   });
-
-  it("a pick names the whole player even when the tracker split them in two", () => {
-    const frames = { "0": [box(10, 100)], "2": [box(20, 110)] }; // 20 continues 10 after a jump
-    const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }), frames);
-    expect(names.get(20)?.name).toBe("Martin");
-  });
 });

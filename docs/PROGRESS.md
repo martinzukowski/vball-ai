@@ -426,6 +426,18 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   `people_emb.bin`; on the video page "Name players": type a name, pick 1-2 photos, "More like
   these" refills with look-alikes; roster saved as `roster.json`; labels drawn on the boxes.
   Live on HJSC G2S2; waiting for the owner's feedback.
+- **Name matching from owner feedback (2026-11-30, second PC)**: names first went on every
+  teammate (similarity alone; same kit), then on a look-alike teammate. Now: "not them"
+  examples (everyone on screen with a pick, unpicked grid photos saved as roster `not_tracks`,
+  other people's picks); score = mean of the 5 closest picks minus mean of the 5 closest "not
+  them"; > 0.01 makes a candidate and each frame shows a name on its best candidate only.
+  Measured on HJSC G2S2 (owner's 27 picks, each held out with its scene unseen): ranked first
+  among players on screen 26/27, named 26/27; best other player in those scenes would be named
+  1/27 (the old fixed 0.05 margin named him 0/27 of the time it mattered: 0:08 was 0.023).
+  Track joining across gaps was tried and removed (joined picks to other people: 108 -> 114).
+  Boxes slide between 5 fps samples. Known limit: ByteTrack sometimes swaps two people inside
+  one track (track 5's photo is another player), and the re-ID crops are small; fixing those
+  means splitting tracks on appearance change and sharper crops in the worker (Modal redeploy).
 - Next: owner feedback on names; WASB self-training; faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
