@@ -287,6 +287,9 @@ def retrain(publish: bool = True) -> dict[str, Any]:
     return result
 
 
+# Training GPUs at once: leaves room under Modal's GPU limit for the site's own analysis
+# (Modal emailed about the GPU limit when 6 ran at once).
+BALL_GPUS = 3
 BALL = "/data/ball"  # on vball-data: originals/<match>.mp4, base/, cands/<tag>/, clips/, models/
 
 
@@ -314,7 +317,13 @@ def _ball_cands(tag: str, name: str) -> Any:
 
 
 @app.function(
-    image=worker_image, volumes={"/data": data}, gpu="T4", cpu=4.0, memory=16384, timeout=3 * 3600
+    image=worker_image,
+    volumes={"/data": data},
+    gpu="T4",
+    cpu=4.0,
+    memory=16384,
+    timeout=3 * 3600,
+    max_containers=BALL_GPUS,
 )
 def ball_prepare(name: str, tag: str = "base") -> dict[str, Any]:
     """Track a match with detector ``tag``, turn its rally paths into pseudo-labels, save clips."""
@@ -332,7 +341,13 @@ def ball_prepare(name: str, tag: str = "base") -> dict[str, Any]:
 
 
 @app.function(
-    image=worker_image, volumes={"/data": data}, gpu="T4", cpu=8.0, memory=32768, timeout=3 * 3600
+    image=worker_image,
+    volumes={"/data": data},
+    gpu="T4",
+    cpu=8.0,
+    memory=32768,
+    timeout=3 * 3600,
+    max_containers=BALL_GPUS,
 )
 def ball_finetune(tag: str, train: list[str], steps: int = 3000, labels: str = "base") -> str:
     """Fine-tune WASB (from the pretrained weights) on the clips of the ``train`` matches."""
@@ -349,7 +364,13 @@ def ball_finetune(tag: str, train: list[str], steps: int = 3000, labels: str = "
 
 
 @app.function(
-    image=worker_image, volumes={"/data": data}, gpu="T4", cpu=4.0, memory=16384, timeout=3 * 3600
+    image=worker_image,
+    volumes={"/data": data},
+    gpu="T4",
+    cpu=4.0,
+    memory=16384,
+    timeout=3 * 3600,
+    max_containers=BALL_GPUS,
 )
 def ball_eval(tag: str, name: str) -> dict[str, Any]:
     """Old vs fine-tuned detector on one match (meant to be from a gym not trained on)."""
