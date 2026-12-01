@@ -6,12 +6,18 @@
 :root {
   --background: #f6f8fb;
   --foreground: #0f172a;
+  --brand: #1a3a8f; /* deep royal navy: the VBall wordmark */
+  --brand-hover: #2a4fb8;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
   --font-sans: var(--font-inter);
+  --font-wordmark: var(--font-bebas), var(--font-inter);
+  --font-condensed: var(--font-barlow), var(--font-inter);
 }
 
 body {
