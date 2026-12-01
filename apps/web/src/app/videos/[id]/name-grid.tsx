@@ -23,6 +23,7 @@ export function NameGrid({
   const [naming, setNaming] = useState<string | null>(null);
   const [picked, setPicked] = useState<number[]>([]); // rows picked for the current name
   const [roundPicks, setRoundPicks] = useState<Set<number>>(new Set());
+  const [passed, setPassed] = useState<number[]>([]); // rows shown for this name, left unpicked
   const [shown, setShown] = useState<Set<number>>(new Set());
   const [grid, setGrid] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -42,13 +43,20 @@ export function NameGrid({
     setNaming(n);
     setPicked([]);
     setRoundPicks(new Set());
+    setPassed([]);
     const first = diverse(people, taken, GRID);
     setShown(new Set([...taken, ...first]));
     setGrid(first);
   }
 
+  /** Photos on the current grid that weren't picked: "not this person" examples. */
+  function unpicked() {
+    return [...passed, ...grid.filter((r) => !roundPicks.has(r))];
+  }
+
   function next() {
     const all = [...picked, ...roundPicks];
+    setPassed(unpicked());
     setPicked(all);
     setRoundPicks(new Set());
     if (all.length === 0) {
@@ -64,11 +72,15 @@ export function NameGrid({
   async function done() {
     const all = [...picked, ...roundPicks];
     if (!naming || all.length === 0) return setNaming(null);
-    const tracks = all.map((r) => people.index.tracks[r].id);
+    const id = (r: number) => people.index.tracks[r].id;
     const others = roster.people.filter((p) => p.name.toLowerCase() !== naming.toLowerCase());
     const old = roster.people.find((p) => p.name.toLowerCase() === naming.toLowerCase());
+    const tracks = [...new Set([...(old?.tracks ?? []), ...all.map(id)])];
+    const notTracks = [...new Set([...(old?.not_tracks ?? []), ...unpicked().map(id)])].filter(
+      (t) => !tracks.includes(t),
+    );
     const next: Roster = {
-      people: [...others, { name: naming, tracks: [...new Set([...(old?.tracks ?? []), ...tracks])] }],
+      people: [...others, { name: naming, tracks, not_tracks: notTracks }],
     };
     const res = await authedApi().PUT("/videos/{video_id}/roster", {
       params: { path: { video_id: videoId } },
@@ -142,8 +154,9 @@ export function NameGrid({
       {naming && (
         <div className="mt-3">
           <p className="mb-2 text-slate-600">
-            Pick photos of <b>{naming}</b>, then <b>More like these</b>. {picked.length} picked so
-            far.
+            Pick every photo of <b>{naming}</b> here, then <b>More like these</b>. Photos you
+            leave unpicked count as &ldquo;not {naming}&rdquo;, which teaches it to tell look-alikes
+            apart. {picked.length} picked so far.
           </p>
           <div className="flex flex-wrap gap-1.5">
             {grid.map((r) => {

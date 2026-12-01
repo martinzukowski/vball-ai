@@ -1,9 +1,10 @@
 "use client";
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { formatDuration } from "@/lib/format";
 
+import { type Samples, boxesAt, samplesByTrack } from "./boxes";
 import { type Named, labelBoxes } from "./people";
 
 const HIDE_AFTER_MS = 2500;
@@ -21,6 +22,7 @@ function drawOverlay(
   ball: BallTrack | null | undefined,
   players: PlayerTracks | null | undefined,
   names?: Map<number, Named> | null,
+  samples?: Samples | null,
 ) {
   const w = video.clientWidth;
   const h = video.clientHeight;
@@ -41,9 +43,12 @@ function drawOverlay(
   const px = (v: number) => ox + (v / 1000) * vw * scale;
   const py = (v: number) => oy + (v / 1000) * vh * scale;
   if (players) {
-    // boxes exist at players.fps; use this frame's or the previous one's
-    const f = Math.floor(video.currentTime * players.fps);
-    const boxes = players.frames[String(f)] ?? players.frames[String(f - 1)] ?? [];
+    // boxes exist at players.fps; each player's box slides between its samples
+    const ft = video.currentTime * players.fps;
+    const f = Math.floor(ft);
+    const boxes = samples
+      ? boxesAt(players.frames, samples, ft)
+      : (players.frames[String(f)] ?? players.frames[String(f - 1)] ?? []);
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = "rgba(40,220,90,0.95)";
     ctx.font = "600 12px Inter, sans-serif";
@@ -102,6 +107,7 @@ export function RallyVideo({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const samples = useMemo(() => (players ? samplesByTrack(players.frames) : null), [players]);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -150,12 +156,12 @@ export function RallyVideo({
     }
     let raf = 0;
     const loop = () => {
-      drawOverlay(c, v, ball, players, names);
+      drawOverlay(c, v, ball, players, names, samples);
       raf = requestAnimationFrame(loop);
     };
     loop();
     return () => cancelAnimationFrame(raf);
-  }, [ball, players, names, videoRef]);
+  }, [ball, players, names, samples, videoRef]);
 
   function onKey(e: React.KeyboardEvent) {
     const v = videoRef.current;

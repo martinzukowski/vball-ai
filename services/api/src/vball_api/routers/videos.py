@@ -983,6 +983,8 @@ class PeopleOut(BaseModel):
 class RosterPerson(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     tracks: list[int] = Field(max_length=5000)
+    # Appearances shown for this name and left unpicked: "not them" examples for matching.
+    not_tracks: list[int] = Field(default_factory=list, max_length=5000)
 
 
 class RosterIn(BaseModel):
@@ -1036,7 +1038,11 @@ async def save_roster(
     data = json.dumps(
         {
             "people": [
-                {"name": n, "tracks": sorted(set(p.tracks))}
+                {
+                    "name": n,
+                    "tracks": sorted(set(p.tracks)),
+                    "not_tracks": sorted(set(p.not_tracks) - set(p.tracks)),
+                }
                 for n, p in zip(names, body.people, strict=True)
             ]
         }

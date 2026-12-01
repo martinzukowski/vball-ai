@@ -1009,6 +1009,14 @@
             "title": "Name",
             "type": "string"
           },
+          "not_tracks": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5000,
+            "title": "Not Tracks",
+            "type": "array"
+          },
           "tracks": {
             "items": {
               "type": "integer"

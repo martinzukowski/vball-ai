@@ -1,12 +1,17 @@
 /* Who's who: tracked appearances (photos + re-ID descriptions) and the owner's names for them.
    Similarity search runs in the browser so each grid refill is instant. */
 
+import { type Frames, stitch } from "./boxes";
+
+export type { Frames };
+
 export type PeopleIndex = {
   dim: number;
   photo: { w: number; h: number; cols: number };
   tracks: { id: number; ours: number; n: number }[];
 };
-export type Roster = { people: { name: string; tracks: number[] }[] };
+// tracks: appearances picked for the name; not_tracks: shown for it and left unpicked
+export type Roster = { people: { name: string; tracks: number[]; not_tracks?: number[] }[] };
 
 export type People = {
   index: PeopleIndex;
@@ -15,14 +20,12 @@ export type People = {
   roster: Roster;
 };
 
-export const MATCH = 0.7; // unpicked appearances this similar to a named person get their name
+export const MATCH = 0.7; // an unpicked appearance must be at least this similar to a pick...
+export const MARGIN = 0.05; // ...and this much more like the picks than like anyone ruled out
 const PICKED = 2; // score of an appearance the owner picked (beats any similarity)
 
-/** A name for one tracked appearance: picked by the owner, or a look-alike with its similarity. */
+/** A name for one tracked appearance: picked by the owner, or a look-alike with its score. */
 export type Named = { name: string; score: number };
-
-/** Player boxes per sampled frame: [x0, y0, x1, y1, ours, track]. */
-export type Frames = Record<string, number[][]>;
 
 export async function loadPeople(urls: {
   index_url: string;
@@ -83,42 +86,103 @@ export function framesByTrack(frames: Frames): Map<number, Set<string>> {
   return out;
 }
 
-/** Track id -> name: picked appearances, plus unpicked ones clearly closest to one named person.
+function nearest(p: People, row: number, rows: number[]): number {
+  let best = -1;
+  for (const r of rows) {
+    let s = 0;
+    for (let k = 0; k < p.index.dim; k++) s += p.vecs[row * p.index.dim + k] * p.vecs[r * p.index.dim + k];
+    if (s > best) best = s;
+  }
+  return best;
+}
 
-    Teammates in the same kit look alike, so similarity alone would hand one name to the whole
-    team. With the player boxes known (`frames`), an appearance that is on screen at the same
-    time as one the owner picked for a name is someone else, so it never gets that name. */
+/** Track id -> name: picked appearances, plus unpicked ones that clearly look like one person.
+
+    Teammates in the same kit look alike, so similarity to the picks alone hands a name to the
+    wrong people. So each name also has "not them" examples: everyone on screen at the same time
+    as a picked appearance (certainly someone else), photos shown for the name and left unpicked,
+    and other people's picks. An appearance gets the name only if its closest pick is at least
+    MATCH similar and MARGIN closer than its closest "not them" example.
+
+    With the player boxes known (`frames`), tracks broken by a jump or a close-up are joined
+    first (`stitch`), and each joined track is named as one: a pick names all its pieces. */
 export function namesByTrack(p: People, frames?: Frames | null): Map<number, Named> {
   const rows = rowOf(p);
-  const out = new Map<number, Named>();
-  const seen = frames ? framesByTrack(frames) : null;
+  const seen = frames ? framesByTrack(frames) : new Map<number, Set<string>>();
+  const root = frames ? stitch(frames) : new Map<number, number>();
+  const chainOf = (t: number) => root.get(t) ?? t;
+  const members = new Map<number, number[]>();
+  const add = (t: number) => {
+    const c = chainOf(t);
+    const m = members.get(c);
+    if (!m) members.set(c, [t]);
+    else if (!m.includes(t)) m.push(t);
+  };
+  for (const t of seen.keys()) add(t);
+  for (const t of p.index.tracks) add(t.id);
+  const weight = new Map(p.index.tracks.map((t) => [t.id, Math.max(1, t.n)]));
+  const chainFrames = (c: number) => {
+    const out = new Set<string>();
+    for (const t of members.get(c) ?? []) for (const f of seen.get(t) ?? []) out.add(f);
+    return out;
+  };
+  const rowsOf = (chains: Iterable<number>) => {
+    const out: number[] = [];
+    for (const c of chains)
+      for (const t of members.get(c) ?? [chainOf(c)]) {
+        const r = rows.get(t);
+        if (r !== undefined) out.push(r);
+      }
+    return out;
+  };
+
+  const picked = new Map<number, string>(); // chain -> name
+  for (const person of p.roster.people) for (const t of person.tracks) picked.set(chainOf(t), person.name);
+
   const looks = p.roster.people.map((person) => {
-    const busy = new Set<string>(); // frames where a picked appearance of this person is on screen
-    for (const t of person.tracks) for (const f of seen?.get(t) ?? []) busy.add(f);
-    return {
-      name: person.name,
-      busy,
-      c: centroid(
-        p,
-        person.tracks.map((t) => rows.get(t)).filter((r): r is number => r !== undefined),
-      ),
-    };
+    const mine = new Set(person.tracks.map(chainOf));
+    const busy = new Set<string>();
+    for (const c of mine) for (const f of chainFrames(c)) busy.add(f);
+    const not = new Set<number>(); // chains that are certainly or probably someone else
+    for (const t of person.not_tracks ?? []) not.add(chainOf(t));
+    for (const [c, name] of picked) if (name !== person.name) not.add(c);
+    for (const c of members.keys())
+      if (!mine.has(c) && [...chainFrames(c)].some((f) => busy.has(f))) not.add(c);
+    for (const c of mine) not.delete(c);
+    return { name: person.name, busy, not, pos: rowsOf(mine), neg: rowsOf(not) };
   });
-  for (const person of p.roster.people)
-    for (const t of person.tracks) out.set(t, { name: person.name, score: PICKED });
-  if (looks.length === 0) return out;
-  p.index.tracks.forEach((t, i) => {
-    if (out.has(t.id)) return;
-    const mine = seen?.get(t.id);
-    let best = -1;
-    let name = "";
-    for (const l of looks) {
-      if (mine && [...mine].some((f) => l.busy.has(f))) continue; // on screen with them
-      const s = similarity(p, i, l.c);
-      if (s > best) [best, name] = [s, l.name];
+
+  const out = new Map<number, Named>();
+  for (const [c, ts] of members) {
+    const name = picked.get(c);
+    if (name) {
+      for (const t of ts) out.set(t, { name, score: PICKED });
+      continue;
     }
-    if (best >= MATCH) out.set(t.id, { name, score: best });
-  });
+    let best = -Infinity;
+    let who = "";
+    for (const l of looks) {
+      if (l.not.has(c) || l.pos.length === 0) continue;
+      // weighted over the chain's pieces that have a description
+      let w = 0;
+      let pos = 0;
+      let margin = 0;
+      for (const t of ts) {
+        const r = rows.get(t);
+        if (r === undefined) continue;
+        const wt = weight.get(t) ?? 1;
+        const sp = nearest(p, r, l.pos);
+        pos += wt * sp;
+        margin += wt * (sp - nearest(p, r, l.neg));
+        w += wt;
+      }
+      if (w === 0) continue;
+      pos /= w;
+      margin /= w;
+      if (pos >= MATCH && margin >= MARGIN && margin > best) [best, who] = [margin, l.name];
+    }
+    if (who) for (const t of ts) out.set(t, { name: who, score: best });
+  }
   return out;
 }
 

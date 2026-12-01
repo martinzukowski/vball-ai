@@ -860,6 +860,8 @@ export interface components {
         RosterPerson: {
             /** Name */
             name: string;
+            /** Not Tracks */
+            not_tracks?: number[];
             /** Tracks */
             tracks: number[];
         };

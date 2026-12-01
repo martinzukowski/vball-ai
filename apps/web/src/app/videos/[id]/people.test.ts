@@ -47,7 +47,7 @@ describe("name grid matching", () => {
   });
 
   // The owner's report: one name typed, one photo picked, and every teammate's box got the name.
-  const box = (track: number) => [0, 0, 10, 10, 1, track];
+  const box = (track: number, x = 0) => [x, 400, x + 100, 700, 1, track];
 
   it("never gives a name to someone on screen at the same time as the picked person", () => {
     const frames = { "0": [box(10), box(11)], "1": [box(10), box(12)], "50": [box(12)] };
@@ -67,5 +67,26 @@ describe("name grid matching", () => {
     expect(labelBoxes([box(12), box(10), box(11)], names)).toEqual([undefined, "Martin", undefined]);
     expect(labelBoxes([box(12), box(11)], names)).toEqual([undefined, "Martin"]); // 11 is closer
     expect(labelBoxes([box(20), box(-1)], names)).toEqual([undefined, undefined]);
+  });
+
+  // The owner's second report: a look-alike teammate (same kit) kept getting his name.
+  it("a photo left unpicked for a name keeps that look-alike (and those near him) from it", () => {
+    const roster = { people: [{ name: "Martin", tracks: [10], not_tracks: [11] }] };
+    const names = namesByTrack(people(roster));
+    expect(names.has(11)).toBe(false); // ruled out
+    expect(names.has(12)).toBe(false); // closer to 11 (not him) than the margin allows
+  });
+
+  it("a teammate seen next to the picked person becomes a 'not him' example everywhere", () => {
+    // 11 stands next to Martin (10) in frame 0; later 12, who looks most like 11, is alone.
+    const frames = { "0": [box(10, 100), box(11, 600)], "50": [box(12, 300)] };
+    const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }), frames);
+    expect(names.has(12)).toBe(false);
+  });
+
+  it("a pick names the whole player even when the tracker split them in two", () => {
+    const frames = { "0": [box(10, 100)], "2": [box(20, 110)] }; // 20 continues 10 after a jump
+    const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }), frames);
+    expect(names.get(20)?.name).toBe("Martin");
   });
 });
