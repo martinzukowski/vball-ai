@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type People, diverse, labelBoxes, moreLike, namesByTrack } from "./people";
+import { type People, barFor, diverse, labelBoxes, moreLike, namesByTrack } from "./people";
 
 // 6 tracks in 2-D "looks": tracks 10-12 are one person (near x), 20-22 another (near y)
 function people(roster: People["roster"] = { people: [] }): People {
@@ -82,5 +82,11 @@ describe("name grid matching", () => {
     const frames = { "0": [box(10, 100), box(11, 600)], "50": [box(12, 300)] };
     const names = namesByTrack(people({ people: [{ name: "Martin", tracks: [10] }] }), frames);
     expect(names.has(12)).toBe(false);
+  });
+
+  it("uses the stricter bar for videos whose tracks were split on appearance", () => {
+    expect(barFor("rfdetr-small-bytetrack-nearside-v4-reid-split")).toBe(0.03);
+    expect(barFor("rfdetr-small-bytetrack-nearside-v3-reid")).toBe(0.01);
+    expect(barFor(undefined)).toBe(0.01);
   });
 });

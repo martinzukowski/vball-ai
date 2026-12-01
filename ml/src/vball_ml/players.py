@@ -391,7 +391,13 @@ class Piece:
 
     @property
     def photo(self) -> npt.NDArray[np.uint8]:
-        return max(self.samples, key=lambda s: s.area).crop
+        """The most typical crop among the larger ones. Not simply the biggest: the biggest box is
+        often the moment another player crosses in front (HJSC G2S2 track 5: the owner, pictured
+        as the teammate passing him)."""
+        big = max(s.area for s in self.samples)
+        look = self.look
+        large = [i for i, s in enumerate(self.samples) if s.area >= 0.5 * big]
+        return self.samples[max(large, key=lambda i: float(self.emb[i] @ look))].crop
 
 
 def split_tracks(
@@ -421,8 +427,9 @@ def split_tracks(
 def carry_over(old_frames: dict[str, list[list[int]]], d: Detections) -> dict[int, int]:
     """Old track id -> new track id, after re-tracking the same video (e.g. with splitting).
 
-    The owner picked tracks by their photo, which is the track's biggest box, so each old track
-    maps to the new track holding that same box (best overlap in that frame, at least 0.7)."""
+    Each old track maps to the new track holding the old track's biggest box (best overlap in
+    that frame, at least 0.7): re-tracking reproduces the boxes, and splitting keeps a track's
+    biggest box in one piece."""
     biggest: dict[int, tuple[int, int, list[int]]] = {}
     for f, boxes in old_frames.items():
         for b in boxes:

@@ -6,6 +6,7 @@ import type { Frames } from "./boxes";
 export type { Frames };
 
 export type PeopleIndex = {
+  version?: string; // the worker's player pipeline (descriptions differ between versions)
   dim: number;
   photo: { w: number; h: number; cols: number };
   tracks: { id: number; ours: number; n: number }[];
@@ -21,7 +22,13 @@ export type People = {
 };
 
 export const MATCH = 0.7; // an unpicked appearance must be at least this similar to the picks...
-export const BAR = 0.01; // ...and this much more like them than like anyone ruled out
+// ...and this much more like them than like anyone ruled out. Measured on HJSC G2S2 with the
+// owner's picks held out one at a time: whole-track descriptions with swapped tracks split
+// ("-split" pipelines) separate people better (0.03: him 26/27, best other 1/27; at 0.01 others
+// 3/27); the older first-2.4-s descriptions need the lower bar (0.01: him 26/27, others 1/27).
+export function barFor(version?: string): number {
+  return version?.includes("split") ? 0.03 : 0.01;
+}
 const K = 5; // closest examples averaged on each side
 const PICKED = 2; // score of an appearance the owner picked (beats any similarity)
 
@@ -108,9 +115,9 @@ function closest(p: People, row: number, rows: number[], k = K): number {
     examples: everyone on screen at the same time as a picked appearance (certainly someone
     else), photos shown for the name and left unpicked, and other people's picks. The score is
     how much more an appearance looks like the picks than like those examples (mean of the K
-    closest on each side); above BAR it's a candidate, and `labelBoxes` then gives the name to
+    closest on each side); above the bar (`barFor`) it's a candidate, and `labelBoxes` then gives the name to
     the single best candidate on screen. Measured on the owner's 27 picks, each held out in
-    turn: he ranked first among the players on screen 26/27 and cleared BAR 26/27, while the
+    turn: he ranked first among the players on screen 26/27 and cleared the bar 26/27, while the
     best other player in those scenes cleared it 1/27. */
 export function namesByTrack(p: People, frames?: Frames | null): Map<number, Named> {
   const rows = rowOf(p);
@@ -137,6 +144,7 @@ export function namesByTrack(p: People, frames?: Frames | null): Map<number, Nam
     return { name: person.name, not, pos: rowsOf(mine), neg: rowsOf(not) };
   });
 
+  const bar = barFor(p.index.version);
   const out = new Map<number, Named>();
   for (const [t, name] of picked) out.set(t, { name, score: PICKED });
   p.index.tracks.forEach((t, i) => {
@@ -147,7 +155,7 @@ export function namesByTrack(p: People, frames?: Frames | null): Map<number, Nam
       if (l.not.has(t.id) || l.pos.length === 0) continue;
       const pos = closest(p, i, l.pos);
       const score = pos - closest(p, i, l.neg);
-      if (pos >= MATCH && score > BAR && score > best) [best, who] = [score, l.name];
+      if (pos >= MATCH && score > bar && score > best) [best, who] = [score, l.name];
     }
     if (who) out.set(t.id, { name: who, score: best });
   });

@@ -91,3 +91,13 @@ def test_names_carry_over_to_the_piece_with_the_picked_photo() -> None:
     assert carry_roster(roster, mapping) == {
         "people": [{"name": "Marty", "tracks": [1], "not_tracks": []}]
     }
+
+
+def test_photo_is_the_typical_crop_not_one_with_someone_crossing_in_front() -> None:
+    from vball_ml.players import Piece, Sample
+
+    crops = [np.full((256, 128, 3), v, np.uint8) for v in (10, 20, 30, 40)]
+    e = looks((0, 3), (1, 1))  # the last sample is someone else crossing in front...
+    areas = [100.0, 110.0, 105.0, 150.0]  # ...and it's the biggest box
+    piece = Piece([Sample(i, a, c) for i, (a, c) in enumerate(zip(areas, crops, strict=True))], e)
+    assert piece.photo[0, 0, 0] in (10, 20, 30)

@@ -452,6 +452,13 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   mostly front/back turns, so 0.75); all 27 picks carried; held-out naming 25/27 first, 26/27
   named, 2/27 others (unchanged within noise; that test can't see swaps). Needs a Modal deploy
   and a players-only re-run (`params {"ball_only": true, "players_only": true}`).
+- **Deployed + re-run on HJSC G2S2 (2026-12-01)**: 770 tracks -> 1006 pieces (236 cuts, same
+  as locally), the owner's name and all 27 picks / 21 not-picks carried over; at 0:08 his box
+  is named; his name shows in 1837 sampled frames (1445 before). Follow-ups from looking at the
+  result: a piece's photo is now its most typical larger crop, not the biggest box (the biggest
+  was often someone crossing in front, so photos showed the wrong player); the web naming bar is
+  0.03 for "-split" pipelines (held-out picks: named 26/27, best other 1/27; 0.01 would wrongly
+  name others 3/27), 0.01 for older videos.
 - Next: owner feedback on names; WASB self-training; faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
