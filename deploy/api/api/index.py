@@ -7,12 +7,17 @@ client) runs on the first request instead, once per warm instance.
 
 from __future__ import annotations
 
+import os
 import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_src"))
+
+# Many short-lived copies of this function run at once: hold no idle database connections
+# (a pool in each copy filled Supabase's pooler and took the site down on 2026-12-01).
+os.environ.setdefault("VBALL_DB_POOL_SIZE", "0")
 
 from vball_api.main import create_app
 

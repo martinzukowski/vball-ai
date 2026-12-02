@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # SQLAlchemy URL using the psycopg 3 driver, e.g.
     # postgresql+psycopg://user:password@host:5432/dbname
     database_url: SecretStr = Field(...)
-    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_pool_size: int = Field(default=5, ge=0, le=50)  # 0 = no pool (serverless; see session.py)
     db_connect_timeout_s: int = Field(default=5, ge=1, le=60)
 
     # Comma-separated list of origins allowed to call the API from a browser.
