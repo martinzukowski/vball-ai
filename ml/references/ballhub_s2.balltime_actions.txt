@@ -1,0 +1,300 @@
+# Balltime "Actions" list (reference only, never shown as VBall output), read from the
+# Balltime app on 2026-12-02 (246 of Balltime's 270; the ends of some long rallies could not be
+# read). "R" lines are Balltime's rally spans on its condensed timeline. Columns: rally, time
+# (whole seconds, condensed timeline), action | result. Not in VBall yet (no aligned rally file).
+R 1 0:00 - 0:11
+1 0:02 Serve | In play
+1 0:03 Reception | rtg 1
+1 0:05 Set | In play
+1 0:06 Attack | Error
+R 2 0:14 - 0:25
+2 0:16 Serve | In play
+2 0:16 Reception | rtg 1
+2 0:18 Set | Assist
+2 0:19 Attack | Kill
+2 0:19 Dig | Error
+R 3 0:27 - 0:37
+3 0:28 Serve | In play
+3 0:29 Reception | rtg 2
+3 0:31 Set | Assist
+3 0:32 Attack | Kill
+R 4 0:40 - 0:47
+4 0:42 Serve | Error
+R 5 0:49 - 0:59
+5 0:51 Serve | In play
+5 0:51 Reception | rtg 1
+5 0:53 Set | In play
+5 0:53 Attack | Error
+R 6 1:01 - 1:09
+6 1:03 Serve | Ace
+6 1:04 Reception | rtg 0
+R 7 1:11 - 1:32
+7 1:12 Serve | In play
+7 1:13 Reception | rtg 3
+7 1:14 Set | In play
+7 1:16 Free Ball Sent | In play
+7 1:18 Free Ball Received | Success
+7 1:19 Set | In play
+7 1:20 Attack | In play
+7 1:20 Dig | Success
+7 1:21 Set | In play
+7 1:22 Free Ball Sent | In play
+7 1:24 Free Ball Received | Success
+7 1:25 Set | Assist
+R 8 1:34 - 1:44
+8 1:35 Serve | In play
+8 1:36 Reception | rtg ?
+8 1:38 Attack | Kill
+R 9 1:46 - 1:56
+9 1:47 Serve | In play
+9 1:49 Reception | rtg 3
+9 1:50 Set | Assist
+9 1:51 Attack | Kill
+R 10 1:59 - 2:22
+10 2:01 Serve | In play
+10 2:01 Reception | rtg 1
+10 2:04 Set | In play
+10 2:05 Attack | In play
+10 2:06 Dig | Success
+10 2:08 Free Ball Sent | In play
+10 2:10 Free Ball Received | Success
+10 2:11 Set | In play
+10 2:12 Attack | In play
+10 2:12 Dig | Success
+10 2:14 Attack | In play
+10 2:15 Dig | Success
+R 11 2:24 - 2:34
+11 2:25 Serve | In play
+11 2:26 Reception | rtg 1
+11 2:28 Set | Assist
+11 2:29 Attack | Kill
+R 12 2:37 - 2:58
+12 2:38 Serve | In play
+12 2:39 Reception | rtg 2
+12 2:41 Set | In play
+12 2:42 Attack | In play
+12 2:42 Dig | Success
+12 2:45 Set | In play
+12 2:46 Attack | In play
+12 2:48 Dig | Success
+12 2:48 Set | In play
+12 2:50 Attack | In play
+12 2:50 Dig | Success
+12 2:52 Set | Assist
+R 13 3:01 - 3:07
+13 3:02 Serve | Error
+R 14 3:10 - 3:18
+14 3:11 Serve | Ace
+14 3:13 Reception | rtg 0
+R 15 3:21 - 3:28
+15 3:23 Serve | Ace
+R 16 3:30 - 3:41
+16 3:32 Serve | In play
+16 3:33 Reception | rtg 1
+16 3:34 Set | Assist
+16 3:36 Attack | Kill
+R 17 3:44 - 3:57
+17 3:46 Serve | In play
+17 3:46 Reception | rtg 1
+17 3:48 Set | In play
+17 3:48 Attack | In play
+17 3:49 Dig | Success
+17 3:50 Set | Assist
+17 3:52 Attack | Kill
+R 18 4:00 - 4:28
+18 4:01 Serve | In play
+18 4:02 Reception | rtg 3
+18 4:04 Set | In play
+18 4:05 Attack | In play
+18 4:05 Dig | Success
+18 4:08 Free Ball Sent | In play
+18 4:10 Free Ball Received | Success
+18 4:11 Set | In play
+18 4:13 Attack | In play
+18 4:14 Dig | Success
+18 4:16 Set | In play
+R 19 4:30 - 4:52
+19 4:32 Serve | In play
+19 4:32 Reception | rtg 1
+19 4:34 Set | In play
+19 4:35 Attack | In play
+19 4:36 Dig | Success
+19 4:37 Set | In play
+19 4:39 Attack | In play
+19 4:40 Dig | Success
+19 4:42 Free Ball Sent | In play
+19 4:43 Free Ball Received | Success
+19 4:45 Set | Assist
+19 4:46 Attack | Kill
+R 20 4:54 - 5:04
+20 4:56 Serve | In play
+20 4:57 Reception | rtg ?
+20 4:58 Attack | Kill
+R 21 5:06 - 5:12
+21 5:08 Serve | Error
+R 22 5:15 - 5:30
+22 5:16 Serve | In play
+22 5:17 Reception | rtg 1
+22 5:19 Set | In play
+22 5:20 Attack | In play
+22 5:21 Dig | Success
+22 5:23 Attack | In play
+22 5:24 Dig | Success
+22 5:24 Attack | Error
+R 23 5:32 - 5:41
+23 5:33 Serve | In play
+23 5:34 Reception | rtg 3
+23 5:35 Set | In play
+23 5:36 Attack | Error
+R 24 5:43 - 5:53
+24 5:44 Serve | In play
+24 5:45 Reception | rtg 3
+24 5:46 Set | In play
+24 5:48 Attack | Error
+R 25 5:56 - 6:06
+25 5:57 Serve | In play
+25 5:59 Reception | rtg 3
+25 6:00 Set | Assist
+25 6:01 Attack | Kill
+R 26 6:08 - 6:18
+26 6:10 Serve | In play
+26 6:10 Reception | rtg 1
+26 6:12 Set | In play
+26 6:13 Attack | Error
+R 27 6:21 - 6:40
+27 6:23 Serve | In play
+27 6:24 Reception | rtg 3
+27 6:25 Set | In play
+27 6:26 Attack | In play
+27 6:28 Dig | Success
+27 6:30 Set | In play
+27 6:31 Free Ball Sent | In play
+27 6:32 Free Ball Received | Success
+27 6:34 Set | Assist
+27 6:35 Attack | Kill
+R 28 6:43 - 6:53
+28 6:44 Serve | In play
+28 6:45 Reception | rtg 3
+28 6:47 Set | In play
+28 6:48 Attack | Error
+R 29 6:55 - 7:01
+29 6:56 Serve | Error
+R 30 7:04 - 7:12
+30 7:06 Serve | Ace
+30 7:07 Reception | rtg 0
+R 31 7:14 - 7:20
+31 7:16 Serve | Error
+R 32 7:23 - 7:37
+32 7:25 Serve | In play
+32 7:26 Reception | rtg 3
+32 7:28 Set | In play
+32 7:29 Attack | In play
+32 7:29 Dig | Success
+32 7:31 Attack | Error
+R 33 7:39 - 7:54
+33 7:40 Serve | In play
+33 7:41 Reception | rtg 1
+33 7:43 Set | In play
+33 7:44 Free Ball Sent | In play
+33 7:46 Free Ball Received | Success
+33 7:48 Set | Assist
+33 7:49 Attack | Kill
+R 34 7:56 - 8:02
+34 7:57 Serve | Error
+R 35 8:05 - 8:20
+35 8:07 Serve | In play
+35 8:08 Reception | rtg 2
+35 8:09 Set | In play
+35 8:11 Attack | In play
+35 8:12 Dig | Success
+35 8:14 Set | Assist
+35 8:15 Attack | Kill
+R 36 8:22 - 8:51
+36 8:24 Serve | In play
+36 8:25 Reception | rtg 3
+36 8:27 Set | In play
+36 8:27 Attack | In play
+36 8:29 Dig | Success
+36 8:29 Set | In play
+36 8:30 Attack | In play
+36 8:31 Dig | Success
+36 8:32 Attack | In play
+36 8:32 Dig | Success
+36 8:33 Set | In play
+R 37 8:53 - 9:04
+37 8:55 Serve | In play
+37 8:56 Reception | rtg 3
+37 8:58 Set | In play
+37 8:59 Attack | Error
+R 38 9:07 - 9:18
+38 9:10 Serve | In play
+38 9:10 Reception | rtg 1
+38 9:12 Set | Assist
+38 9:13 Attack | Kill
+R 39 9:20 - 9:34
+39 9:22 Serve | In play
+39 9:23 Reception | rtg 1
+39 9:25 Set | In play
+39 9:25 Attack | In play
+39 9:26 Dig | Success
+39 9:28 Set | Assist
+39 9:30 Attack | Kill
+R 40 9:37 - 9:44
+40 9:39 Serve | Error
+R 41 9:46 - 9:59
+41 9:47 Serve | In play
+41 9:48 Reception | rtg 2
+41 9:50 Set | In play
+41 9:50 Attack | In play
+41 9:51 Dig | Success
+41 9:52 Set | Assist
+41 9:54 Attack | Kill
+R 42 10:01 - 10:12
+42 10:03 Serve | In play
+42 10:05 Reception | rtg 1
+42 10:06 Set | Assist
+42 10:07 Attack | Kill
+R 43 10:14 - 10:25
+43 10:16 Serve | In play
+43 10:17 Reception | rtg 2
+43 10:18 Set | Assist
+43 10:19 Attack | Kill
+R 44 10:27 - 10:37
+44 10:29 Serve | In play
+44 10:30 Reception | rtg 3
+44 10:32 Set | Assist
+44 10:32 Attack | Kill
+R 45 10:39 - 10:55
+45 10:41 Serve | In play
+45 10:42 Reception | rtg 1
+45 10:44 Set | In play
+45 10:46 Attack | In play
+45 10:46 Dig | Success
+45 10:48 Set | In play
+45 10:49 Attack | Error
+R 46 10:57 - 11:04
+46 11:00 Serve | Error
+R 47 11:06 - 11:16
+47 11:07 Serve | In play
+47 11:08 Reception | rtg 3
+47 11:10 Set | Assist
+47 11:10 Attack | Kill
+R 48 11:18 - 11:29
+48 11:21 Serve | In play
+48 11:21 Reception | rtg 1
+48 11:22 Set | Assist
+48 11:23 Attack | Kill
+R 49 11:31 - 11:38
+49 11:33 Serve | Error
+R 50 11:40 - 12:08
+50 11:42 Serve | In play
+50 11:42 Reception | rtg 1
+50 11:44 Set | In play
+50 11:45 Attack | In play
+50 11:46 Dig | Success
+50 11:48 Set | In play
+50 11:49 Attack | In play
+50 11:50 Dig | Success
+50 11:51 Attack | In play
+50 11:54 Dig | Success
+50 11:54 Set | In play

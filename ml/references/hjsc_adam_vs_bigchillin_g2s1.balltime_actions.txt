@@ -1,0 +1,229 @@
+# Balltime "Actions" list (reference only, never shown as VBall output), read from the
+# Balltime app on 2026-12-02 (all 226). Columns: rally, time on Balltime's condensed timeline
+# (whole seconds; map with *.balltime.json: t = start + (t_cut - cut_start)), action by player | result.
+1 0:01 Serve by ? | In play
+1 0:02 Reception by Opponent | rtg 1
+1 0:04 Set by Opponent | In play
+1 0:06 Attack by Opponent | Error
+2 0:15 Serve by ? | Ace
+2 0:16 Reception by Opponent | rtg 0
+3 0:25 Serve by ? | In play
+3 0:26 Reception by Opponent | rtg 2
+3 0:27 Set by Opponent | Assist
+3 0:29 Attack by Opponent | Kill
+4 0:38 Serve by Opponent | In play
+4 0:39 Reception by ? | rtg 3
+4 0:41 Set by ? | Assist
+4 0:42 Attack by ? | Kill
+5 0:51 Serve by ? | In play
+5 0:52 Reception by Opponent | rtg 2
+5 0:54 Set by Opponent | Assist
+5 0:55 Attack by Opponent | Kill
+6 1:05 Serve by Opponent | In play
+6 1:06 Reception by ? | rtg 1
+6 1:07 Set by ? | Assist
+6 1:09 Attack by martin | Kill
+7 1:18 Serve by ? | In play
+7 1:19 Reception by Opponent | rtg ?
+7 1:21 Attack by Opponent | In play
+7 1:22 Dig by ? | Success
+7 1:24 Set by ? | In play
+7 1:25 Attack by ? | In play
+7 1:26 Dig by Opponent | Success
+7 1:28 Set by Opponent | Assist
+7 1:29 Attack by Opponent | Kill
+8 1:39 Serve by Opponent | In play
+8 1:40 Reception by martin | rtg 1
+8 1:42 Set by ? | In play
+8 1:43 Free Ball Sent by ? | In play
+8 1:45 Free Ball Received by Opponent | Success
+8 1:47 Set by Opponent | In play
+8 1:48 Attack by Opponent | In play
+8 1:49 Dig by ? | Success
+8 1:51 Set by ? | In play
+8 1:52 Attack by martin | In play
+8 1:53 Dig by ? | Success
+8 1:55 Set by ? | In play
+8 1:57 Attack by ? | Error
+9 2:06 Serve by Opponent | In play
+9 2:07 Reception by ? | rtg 3
+9 2:09 Set by ? | In play
+9 2:09 Attack by ? | Error
+10 2:19 Serve by Opponent | In play
+10 2:20 Reception by ? | rtg 2
+10 2:22 Set by ? | In play
+10 2:23 Attack by ? | In play
+10 2:23 Dig by Opponent | Success
+10 2:25 Set by Opponent | In play
+10 2:26 Attack by Opponent | In play
+10 2:27 Dig by ? | Success
+10 2:29 Set by ? | In play
+10 2:30 Attack by ? | Error
+11 2:39 Serve by Opponent | Error
+12 2:49 Serve by ? | In play
+12 2:50 Reception by Opponent | rtg 3
+12 2:51 Set by Opponent | In play
+12 2:53 Attack by Opponent | In play
+12 2:53 Dig by Opponent | Success
+12 2:55 Set by Opponent | In play
+12 2:56 Attack by Opponent | Error
+13 3:05 Serve by ? | In play
+13 3:06 Reception by Opponent | rtg 3
+13 3:08 Set by Opponent | In play
+13 3:09 Attack by Opponent | Error
+14 3:18 Serve by ? | In play
+14 3:19 Reception by Opponent | rtg 3
+14 3:20 Set by Opponent | Assist
+14 3:22 Attack by Opponent | Kill
+15 3:32 Serve by Opponent | In play
+15 3:32 Reception by ? | rtg 1
+15 3:34 Set by ? | In play
+15 3:36 Attack by martin | In play
+15 3:36 Dig by Opponent | Success
+15 3:38 Set by Opponent | In play
+15 3:40 Attack by Opponent | Error
+16 3:49 Serve by martin | Ace
+16 3:50 Reception by Opponent | rtg 0
+17 4:00 Serve by martin | In play
+17 4:00 Reception by Opponent | rtg 3
+17 4:02 Set by Opponent | In play
+17 4:02 Attack by Opponent | In play
+17 4:03 Dig by ? | Success
+17 4:05 Set by martin | Assist
+17 4:07 Attack by ? | Kill
+18 4:16 Serve by martin | In play
+18 4:17 Reception by Opponent | rtg ?
+18 4:18 Set by Opponent | Assist
+18 4:19 Attack by Opponent | Kill
+19 4:30 Serve by Opponent | In play
+19 4:30 Reception by martin | rtg 2
+19 4:31 Set by ? | In play
+19 4:33 Attack by ? | In play
+19 4:33 Dig by Opponent | Success
+19 4:34 Set by Opponent | In play
+19 4:35 Attack by Opponent | Error
+20 4:45 Serve by ? | In play
+20 4:45 Reception by Opponent | rtg 2
+20 4:47 Set by Opponent | ?
+20 4:48 Free Ball Sent by Opponent | Error
+21 4:57 Serve by ? | Error
+22 5:06 Serve by Opponent | In play
+22 5:07 Reception by ? | rtg 3
+22 5:09 Set by ? | Assist
+22 5:10 Attack by ? | Kill
+23 5:19 Serve by ? | In play
+23 5:20 Reception by Opponent | rtg 3
+23 5:21 Set by Opponent | In play
+23 5:23 Attack by Opponent | In play
+23 5:23 Dig by ? | Success
+23 5:25 Attack by ? | In play
+23 5:27 Dig by Opponent | Success
+23 5:29 Set by Opponent | In play
+23 5:30 Attack by Opponent | In play
+23 5:30 Dig by ? | Success
+23 5:32 Set by ? | Assist
+23 5:34 Attack by ? | Kill
+24 5:42 Serve by ? | In play
+24 5:44 Reception by Opponent | rtg 3
+24 5:45 Set by Opponent | Assist
+24 5:46 Attack by Opponent | Kill
+25 5:55 Serve by Opponent | In play
+25 5:57 Reception by ? | rtg ?
+25 5:58 Attack by ? | Error
+26 6:06 Serve by Opponent | In play
+26 6:08 Reception by ? | rtg 3
+26 6:09 Set by ? | In play
+26 6:10 Attack by ? | Error
+27 6:19 Serve by Opponent | In play
+27 6:20 Reception by ? | rtg 2
+27 6:22 Set by ? | In play
+27 6:24 Attack by ? | In play
+27 6:24 Dig by Opponent | Success
+27 6:26 Set by Opponent | In play
+27 6:28 Attack by Opponent | In play
+27 6:28 Dig by Opponent | Success
+27 6:29 Set by Opponent | In play
+27 6:30 Attack by Opponent | In play
+27 6:31 Dig by martin | Success
+27 6:33 Set by ? | Assist
+27 6:34 Attack by ? | Kill
+28 6:44 Serve by ? | In play
+28 6:45 Reception by Opponent | rtg 1
+28 6:46 Set by Opponent | In play
+28 6:48 Attack by Opponent | Error
+29 6:58 Serve by ? | Ace
+29 7:00 Reception by Opponent | rtg 0
+30 7:09 Serve by ? | In play
+30 7:09 Reception by Opponent | rtg ?
+30 7:12 Attack by Opponent | In play
+30 7:13 Dig by Opponent | Success
+30 7:14 Set by Opponent | Assist
+30 7:15 Attack by Opponent | Kill
+31 7:25 Serve by Opponent | In play
+31 7:26 Reception by martin | rtg ?
+31 7:30 Serve by ? | In play
+31 7:30 Reception by martin | rtg 1
+31 7:33 Dig by Opponent | Success
+31 7:34 Set by Opponent | In play
+31 7:36 Attack by Opponent | Error
+32 7:44 Serve by ? | In play
+32 7:45 Reception by Opponent | rtg 2
+32 7:47 Set by Opponent | In play
+32 7:48 Attack by Opponent | In play
+32 7:49 Dig by ? | Success
+32 7:50 Set by ? | ?
+32 7:52 Free Ball Sent by ? | Error
+33 8:01 Serve by Opponent | In play
+33 8:02 Reception by martin | rtg 2
+33 8:04 Set by ? | Assist
+33 8:05 Attack by ? | Kill
+34 8:15 Serve by ? | In play
+34 8:15 Reception by Opponent | rtg 1
+34 8:17 Dig by ? | Success
+34 8:19 Attack by ? | Kill
+35 8:28 Serve by ? | Error
+36 8:36 Serve by Opponent | In play
+36 8:38 Reception by ? | rtg 1
+36 8:39 Set by ? | In play
+36 8:41 Attack by martin | Error
+37 8:49 Serve by Opponent | In play
+37 8:50 Reception by ? | rtg 3
+37 8:51 Set by ? | Assist
+37 8:52 Attack by ? | Kill
+38 9:01 Serve by martin | In play
+38 9:02 Reception by Opponent | rtg 2
+38 9:03 Set by Opponent | In play
+38 9:04 Attack by Opponent | In play
+38 9:05 Dig by martin | Success
+38 9:06 Attack by ? | Kill
+39 9:15 Serve by martin | In play
+39 9:16 Reception by Opponent | rtg 3
+39 9:17 Set by Opponent | In play
+39 9:18 Attack by Opponent | Error
+40 9:28 Serve by martin | Error
+41 9:38 Serve by Opponent | In play
+41 9:38 Reception by ? | rtg 3
+41 9:40 Set by ? | In play
+41 9:41 Attack by ? | In play
+41 9:42 Dig by Opponent | Success
+41 9:43 Attack by Opponent | Kill
+42 9:52 Serve by Opponent | In play
+42 9:54 Reception by martin | rtg 1
+42 9:55 Set by ? | Assist
+42 9:57 Attack by ? | Kill
+43 10:05 Serve by ? | Ace
+43 10:07 Reception by Opponent | rtg 0
+44 10:18 Serve by ? | In play
+44 10:19 Reception by Opponent | rtg ?
+44 10:20 Set by Opponent | Assist
+44 10:22 Attack by Opponent | Kill
+45 10:31 Serve by Opponent | In play
+45 10:32 Reception by martin | rtg 2
+45 10:34 Set by ? | In play
+45 10:35 Attack by ? | In play
+45 10:36 Dig by Opponent | Success
+45 10:37 Set by Opponent | In play
+45 10:39 Attack by Opponent | In play
+45 10:40 Dig by ? | Success
+45 10:41 Set by ? | Assist
+45 10:43 Attack by ? | Kill
