@@ -486,6 +486,17 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   `no_players` skips players. Live; HJSC G2S2 + Alan Song re-tracked; owner: "looks good".
   Cost note: tracking 6 matches on 6 GPUs at once triggered a Modal GPU-limit email and ~$3.5;
   training functions now cap at 3 GPUs. Next round: track only rally time, smaller machines.
+- **Touch detection (M18) first results (2026-12-02, second PC)**: `vball_ml.touches` cuts each
+  rally's ball path into gravity arcs; arc boundaries (cover 94-98% of Balltime's actions) are
+  scored by a logistic-regression model on ball motion, position, rally timing and the nearest
+  player box; one touch per 0.45 s. Answer key: Balltime action lists for all 8 matches in
+  `ml/references/*.balltime_actions.txt` (read from the owner's account before the trial ends).
+  Leave-one-match-out F1 (within 1 s), model vs rules: HJSC G2S2 0.84 / 0.79, Alan Song 0.73 /
+  0.75 (approximate alignment), HJSC Caspian 0.83 / 0.76, **TFC Carlos G1 S1 (gym not in
+  training) 0.79 / 0.73**; mean 0.80 / 0.76. Some "misses" are real touches Balltime doesn't list.
+  Model trained on all four: `ml/src/vball_ml/touch_model.json`. Ball + players now also tracked
+  for Caspian, Carlos G1 S1 and G1 S2. Next: run touches in the cloud job, show them on the
+  video page, then action types (M19).
 - Next: owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
