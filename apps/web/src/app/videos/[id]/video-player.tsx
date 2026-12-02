@@ -65,6 +65,7 @@ export function VideoPlayer() {
   const { id } = useParams<{ id: string }>();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [video, setVideo] = useState<Video | null>(null);
+  const [fullTitle, setFullTitle] = useState(false); // long names: one line until clicked
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<Rallies | null>(null);
@@ -223,7 +224,11 @@ export function VideoPlayer() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-        <h1 title={video.filename} className="min-w-0 flex-1 text-lg font-semibold break-words">
+        <h1
+          title={video.filename}
+          onClick={() => setFullTitle((v) => !v)}
+          className={`min-w-0 flex-1 cursor-pointer text-lg font-semibold ${fullTitle ? "break-words" : "truncate"}`}
+        >
           {video.filename}
         </h1>
         {rallies.length > 0 && (

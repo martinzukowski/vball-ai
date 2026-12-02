@@ -151,12 +151,12 @@ function VideoRow({
           <Link
             href={`/videos/${v.id}`}
             title={v.filename}
-            className="block font-medium break-words hover:underline"
+            className="block truncate font-medium hover:underline"
           >
             {v.filename}
           </Link>
         ) : (
-          <p title={v.filename} className="font-medium break-words">
+          <p title={v.filename} className="truncate font-medium">
             {v.filename}
           </p>
         )}
