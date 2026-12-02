@@ -96,8 +96,10 @@ def reusable_features(ctx: JobContext, video_id: Any, play_area: Any) -> str | N
 _BALL_NET: dict[str, Any] = {}  # storage key -> loaded WASB model
 
 
-def previous_ball_key(ctx: JobContext, video_id: Any) -> str | None:
-    """Ball path from an earlier analysis (re-analysis after the original was deleted)."""
+def previous_key(ctx: JobContext, video_id: Any, name: str) -> str | None:
+    """An artifact (e.g. "ball_key", "players_key") from the newest analysis of the video that
+    has one: a re-analysis (new rally model) keeps the ball path and player tracks found earlier,
+    and with the player tracks the owner's names, which are stored next to them."""
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             select(AnalysisRun.params)
@@ -105,9 +107,14 @@ def previous_ball_key(ctx: JobContext, video_id: Any) -> str | None:
             .order_by(AnalysisRun.created_at.desc())
         ).all()
     for (params,) in rows:
-        if (params or {}).get("ball_key"):
-            return str(params["ball_key"])
+        if (params or {}).get(name):
+            return str(params[name])
     return None
+
+
+def previous_ball_key(ctx: JobContext, video_id: Any) -> str | None:
+    """Ball path from an earlier analysis (re-analysis after the original was deleted)."""
+    return previous_key(ctx, video_id, "ball_key")
 
 
 def track_ball(
@@ -169,9 +176,12 @@ def track_players(
     work: Path,
     out_key: str,
     rallies: list[tuple[float, float]],
+    previous_key: str | None = None,
 ) -> str | None:
     """Detect and track people during rallies on the playback copy, mark our (near-side)
-    players and store them as JSON. Failures are logged, not raised (players are extra)."""
+    players and store them as JSON. Failures are logged, not raised (players are extra).
+    ``previous_key``: the players.json the owner's names refer to, if not ``out_key`` (an earlier
+    analysis); the names are carried over to the new tracks."""
     try:
         from vball_ml.players import (
             FPS,
@@ -213,7 +223,7 @@ def track_players(
             det, pieces = split_tracks(det, app, emb)
             ours, net = our_side(det, FPS, rallies)
             index, sheet, vecs = people_artifacts(det, ours, pieces)
-        roster = carry_names(storage, work, out_key, det, carry_over, carry_roster)
+        roster = carry_names(storage, work, previous_key or out_key, det, carry_over, carry_roster)
         path = work / "players.json"
         path.write_text(json.dumps(to_json(det, ours, net), separators=(",", ":")))
         storage.upload(str(path), out_key, "application/json")
@@ -249,7 +259,7 @@ def track_players(
 def carry_names(
     storage: ObjectStorage,
     work: Path,
-    out_key: str,
+    old_key: str,
     det: Any,
     carry_over: Any,
     carry_roster: Any,
@@ -258,12 +268,12 @@ def carry_names(
     with the same photo. Reads the previous players.json, so call it before uploading the new
     one. Returns the renumbered roster, or None if there was none (or it couldn't be read, in
     which case the old file is left alone)."""
-    base = out_key.replace("players.json", "")
+    base = old_key.replace("players.json", "")
     if storage.object_size(base + "roster.json") is None:
         return None
     try:
         old_players, old_roster = work / "players_old.json", work / "roster_old.json"
-        storage.download(out_key, str(old_players))
+        storage.download(old_key, str(old_players))
         storage.download(base + "roster.json", str(old_roster))
         mapping = carry_over(json.loads(old_players.read_text())["frames"], det)
         roster: dict[str, Any] = carry_roster(json.loads(old_roster.read_text()), mapping)
@@ -447,6 +457,7 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
         cams = feats.cams
 
     params["ball_key"] = ball_key
+    params["players_key"] = previous_key(ctx, video.id, "players_key")
 
     def finalize(conn: Connection) -> None:
         conn.execute(
@@ -573,6 +584,8 @@ def run_ball_only(
                 Path(tmp),
                 f"artifacts/{video.owner_id}/{video.id}/{run_id}/players.json",
                 rallies,
+                previous_key=(run.params or {}).get("players_key")
+                or previous_key(ctx, video.id, "players_key"),
             )
             if pkey:
                 added["players_key"] = pkey
