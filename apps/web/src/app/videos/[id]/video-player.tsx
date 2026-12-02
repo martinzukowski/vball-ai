@@ -223,7 +223,9 @@ export function VideoPlayer() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{video.filename}</h1>
+        <h1 title={video.filename} className="min-w-0 flex-1 text-lg font-semibold break-words">
+          {video.filename}
+        </h1>
         {rallies.length > 0 && (
           <span className="text-sm text-slate-500 tabular-nums">
             {rallies.length} rallies · {clock(kept)} of{" "}

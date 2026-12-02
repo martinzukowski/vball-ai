@@ -148,11 +148,17 @@ function VideoRow({
       )}
       <div className="min-w-0 flex-1">
         {ready ? (
-          <Link href={`/videos/${v.id}`} className="block truncate font-medium hover:underline">
+          <Link
+            href={`/videos/${v.id}`}
+            title={v.filename}
+            className="block font-medium break-words hover:underline"
+          >
             {v.filename}
           </Link>
         ) : (
-          <p className="truncate font-medium">{v.filename}</p>
+          <p title={v.filename} className="font-medium break-words">
+            {v.filename}
+          </p>
         )}
         <p className="text-xs text-slate-500">
           {formatDate(v.created_at)} · {formatBytes(v.size_bytes)}
