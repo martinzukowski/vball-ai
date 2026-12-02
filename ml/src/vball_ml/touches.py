@@ -1,0 +1,319 @@
+"""Touches (ball contacts) from the ball path, without hand labels.
+
+Between touches the ball flies on one gravity arc (on screen: x roughly linear in time, y
+quadratic). So each rally's ball path is cut into arcs (`segment_arcs`); every boundary between
+two arcs is a touch candidate. Candidates are described (`candidate_features`: how the ball's
+velocity jumps, where it is, when in the rally, how close a player is) and scored by a small
+learned model (`TouchModel`, logistic regression trained on Balltime's action lists, a reference
+only); `decode` keeps the confident ones, one per `NMS_S`.
+
+Measured on two matches (HJSC G2S2 and Alan Song, 2026-12-02; train on one, test on the other)
+against Balltime's actions within 1 s: F1 0.80 / 0.70. Arc boundaries cover 94-96% of
+Balltime's actions; some "false" touches are real touches Balltime doesn't list (e.g. the set
+between a dig and an attack). The rule baseline (`rule_scores`: velocity jump >= 0.5 and not in
+the last 3 s of the rally) scored 0.75 / 0.73.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+
+F32 = npt.NDArray[np.float32]
+F64 = npt.NDArray[np.float64]
+
+ASPECT = 16 / 9  # positions are fractions of width/height; velocities in width units
+ARC_TOL = 0.006  # RMS fit error (frame fractions) an arc may have
+ARC_MAX_GAP = 15  # frames (0.5 s at 30 fps) one arc may skip
+ARC_MIN_PTS = 5
+NMS_S = 0.45  # at most one touch per this many seconds
+TAIL_S = 3.0  # rule baseline: our rally ends sit ~4.7 s after the last touch (Balltime padding)
+VERSION = "touches-arcs-logreg-v1"
+
+FEATURES = (
+    "log_jump",  # velocity change between the arcs, in units of the ball's speed
+    "cos_angle",  # direction change (1 = straight on, -1 = reversed)
+    "log_speed_in",
+    "log_speed_out",
+    "down_in",  # +1 the ball was going down (screen y grows) before, -1 up
+    "down_out",
+    "gap",  # frames without the ball between the arcs (/30, capped at 1)
+    "x",
+    "y",
+    "since_start",  # seconds into the rally (/20, capped)
+    "to_end",  # seconds before the rally's end (/20, capped)
+    "player_dist",  # distance from the ball to the nearest player box, in box heights
+    "above_player",  # how far above that box's top the ball is, in box heights
+    "player_ours",  # that player is on our side
+    "player_height",
+    "players_close",  # player boxes within half a box height
+    "log_pts_in",
+    "log_pts_out",
+)
+
+
+def segment_arcs(
+    x: F64,
+    y: F64,
+    fps: float,
+    rallies: list[tuple[float, float]],
+    tol: float = ARC_TOL,
+) -> list[tuple[int, int, int]]:
+    """(rally index, first frame, last frame) of each gravity arc in each rally. An arc grows
+    while one fit (x linear, y quadratic in time) explains its last 40 points to within ``tol``
+    (and no point is off by more than 3 * ``tol``); gaps over ``ARC_MAX_GAP`` end it."""
+    seen = ~np.isnan(x)
+    arcs: list[tuple[int, int, int]] = []
+    for ri, (a, e) in enumerate(rallies):
+        frames = [f for f in range(int(a * fps), min(int(e * fps) + 1, len(x))) if seen[f]]
+        cur: list[int] = []
+        for f in frames:
+            if cur and f - cur[-1] > ARC_MAX_GAP:
+                if len(cur) >= ARC_MIN_PTS:
+                    arcs.append((ri, cur[0], cur[-1]))
+                cur = []
+            cand = [*cur, f]
+            if len(cand) >= ARC_MIN_PTS:
+                rms, worst = _fit_error(x, y, np.array(cand[-40:]), fps)
+                if worst > 3 * tol or rms > tol:
+                    if len(cur) >= ARC_MIN_PTS:
+                        arcs.append((ri, cur[0], cur[-1]))
+                    cur = [f]
+                    continue
+            cur = cand
+        if len(cur) >= ARC_MIN_PTS:
+            arcs.append((ri, cur[0], cur[-1]))
+    return arcs
+
+
+def _fit_error(x: F64, y: F64, f: npt.NDArray[np.int64], fps: float) -> tuple[float, float]:
+    t = f / fps
+    a1 = np.vstack([np.ones_like(t), t]).T
+    a2 = np.vstack([np.ones_like(t), t, t**2]).T
+    rx = x[f] - a1 @ np.linalg.lstsq(a1, x[f], rcond=None)[0]
+    ry = y[f] - a2 @ np.linalg.lstsq(a2, y[f], rcond=None)[0]
+    d = np.hypot(rx, ry)
+    return float(np.sqrt(np.mean(d**2))), float(d.max())
+
+
+@dataclass
+class _Arc:
+    v_first: F64
+    v_last: F64
+    p_first: F64
+    p_last: F64
+    n: int
+
+
+def _arc(x: F64, y: F64, f0: int, f1: int, fps: float) -> _Arc:
+    f = np.array([g for g in range(f0, f1 + 1) if not np.isnan(x[g])])
+    t = f / fps
+    px = np.polyfit(t, x[f] * ASPECT, 1 if len(f) < 6 else 2)
+    py = np.polyfit(t, y[f], 2)
+    dpx, dpy = np.polyder(px), np.polyder(py)
+
+    def vel(tt: float) -> F64:
+        return np.array([np.polyval(dpx, tt), np.polyval(dpy, tt)], np.float64)
+
+    def pos(tt: float) -> F64:
+        return np.array([np.polyval(px, tt) / ASPECT, np.polyval(py, tt)], np.float64)
+
+    return _Arc(vel(t[0]), vel(t[-1]), pos(t[0]), pos(t[-1]), len(f))
+
+
+def candidate_features(
+    x: F64,
+    y: F64,
+    fps: float,
+    rallies: list[tuple[float, float]],
+    arcs: list[tuple[int, int, int]],
+    player_frames: dict[int, F64] | None = None,
+    player_fps: float = 5.0,
+) -> tuple[F32, F64, npt.NDArray[np.int64]]:
+    """One row of ``FEATURES`` per boundary between consecutive arcs of a rally, its time in
+    seconds and its rally index. ``player_frames``: sampled frame -> boxes [x0, y0, x1, y1, ours,
+    track] in thousandths (players.json), or None (player features then say "no player")."""
+    rows: list[list[float]] = []
+    times: list[float] = []
+    rally_of: list[int] = []
+    for ri, (a, e) in enumerate(rallies):
+        mine = [q for q in arcs if q[0] == ri]
+        for (_, s1, e1), (_, s2, e2) in itertools.pairwise(mine):
+            a1, a2 = _arc(x, y, s1, e1, fps), _arc(x, y, s2, e2, fps)
+            sp1, sp2 = float(np.linalg.norm(a1.v_last)), float(np.linalg.norm(a2.v_first))
+            jump = float(np.linalg.norm(a2.v_first - a1.v_last)) / max(sp1, sp2, 0.05)
+            cos = float(a1.v_last @ a2.v_first) / (sp1 * sp2 + 1e-9)
+            t = (e1 + s2) / 2 / fps
+            p = (a1.p_last + a2.p_first) / 2
+            rows.append(
+                [
+                    float(np.log1p(jump)),
+                    cos,
+                    float(np.log1p(sp1)),
+                    float(np.log1p(sp2)),
+                    float(np.sign(a1.v_last[1])),
+                    float(np.sign(a2.v_first[1])),
+                    min(s2 - e1, 30) / 30,
+                    float(p[0]),
+                    float(p[1]),
+                    min(t - a, 20.0) / 20,
+                    min(e - t, 20.0) / 20,
+                    *_player(p, t, player_frames, player_fps),
+                    float(np.log(a1.n)),
+                    float(np.log(a2.n)),
+                ]
+            )
+            times.append(t)
+            rally_of.append(ri)
+    feats = np.array(rows, np.float32).reshape(-1, len(FEATURES))
+    return feats, np.array(times, np.float64), np.array(rally_of, np.int64)
+
+
+def _player(
+    p: F64, t: float, frames: dict[int, F64] | None, fps: float
+) -> tuple[float, float, float, float, float]:
+    """(distance, above, ours, height, close count) of the player box nearest the ball."""
+    if not frames:
+        return 9.0, 0.0, 0.0, 0.0, 0.0
+    f = round(t * fps)
+    boxes = frames.get(f)
+    if boxes is None or len(boxes) == 0:
+        boxes = frames.get(f - 1)
+    if boxes is None or len(boxes) == 0:
+        return 9.0, 0.0, 0.0, 0.0, 0.0
+    b = boxes[:, :4] / 1000
+    h = np.maximum(b[:, 3] - b[:, 1], 1e-3)
+    dx = np.maximum(np.maximum(b[:, 0] - p[0], p[0] - b[:, 2]), 0) * ASPECT
+    dy = np.maximum(np.maximum(b[:, 1] - p[1], p[1] - b[:, 3]), 0)
+    d = np.hypot(dx, dy) / h
+    k = int(np.argmin(d))
+    above = float(np.clip((b[k, 1] - p[1]) / h[k], -2, 2))
+    return min(float(d[k]), 9.0), above, float(boxes[k, 4]), float(h[k]), float((d < 0.5).sum())
+
+
+@dataclass
+class TouchModel:
+    """Standardised features -> logistic regression; ``threshold`` picked on training data."""
+
+    mean: list[float]
+    std: list[float]
+    weights: list[float]
+    bias: float
+    threshold: float
+    trained_on: list[str]
+    version: str = VERSION
+
+    def scores(self, feats: F32) -> F64:
+        z = (feats - np.array(self.mean)) / np.array(self.std)
+        out: F64 = 1 / (1 + np.exp(-(z @ np.array(self.weights) + self.bias)))
+        return out
+
+    def to_json(self) -> str:
+        return json.dumps(self.__dict__)
+
+    @classmethod
+    def from_json(cls, text: str) -> TouchModel:
+        return cls(**json.loads(text))
+
+
+def fit(feats: F32, labels: F32, trained_on: list[str], epochs: int = 600) -> TouchModel:
+    """Logistic regression (class-balanced, L2) with torch. ``labels``: 1 where a candidate
+    matches a reference action. The threshold is the probability that maximises F1 over the
+    training candidates."""
+    import torch
+
+    mean = feats.mean(0)
+    std = feats.std(0) + 1e-6
+    xt = torch.tensor((feats - mean) / std, dtype=torch.float32)
+    yt = torch.tensor(labels, dtype=torch.float32)
+    torch.manual_seed(0)
+    lin = torch.nn.Linear(feats.shape[1], 1)
+    opt = torch.optim.AdamW(lin.parameters(), lr=0.01, weight_decay=1e-2)
+    pos = float(labels.mean())
+    pw = torch.tensor((1 - pos) / max(pos, 1e-3))
+    for _ in range(epochs):
+        opt.zero_grad()
+        loss = torch.nn.functional.binary_cross_entropy_with_logits(
+            lin(xt).squeeze(1), yt, pos_weight=pw
+        )
+        loss.backward()
+        opt.step()
+    with torch.no_grad():
+        p = torch.sigmoid(lin(xt).squeeze(1)).numpy()
+    best, thr = -1.0, 0.5
+    for th in np.linspace(0.05, 0.95, 91):
+        pred = p >= th
+        tp = float((pred & (labels > 0)).sum())
+        f1 = 2 * tp / max(float(pred.sum()) + float((labels > 0).sum()), 1.0)
+        if f1 > best:
+            best, thr = f1, float(th)
+    return TouchModel(
+        mean=[float(v) for v in mean],
+        std=[float(v) for v in std],
+        weights=[float(v) for v in lin.weight.detach().numpy()[0]],
+        bias=float(lin.bias.detach().numpy()[0]),
+        threshold=thr,
+        trained_on=trained_on,
+    )
+
+
+def rule_scores(feats: F32) -> F64:
+    """Baseline without a model: 1 where the velocity jumps by at least half the ball's speed and
+    the rally isn't in its last ``TAIL_S`` seconds (the ball is dead there), else 0."""
+    jump = np.expm1(feats[:, FEATURES.index("log_jump")])
+    to_end = feats[:, FEATURES.index("to_end")] * 20
+    return ((jump >= 0.5) & (to_end > TAIL_S)).astype(np.float64)
+
+
+def decode(times: F64, scores: F64, threshold: float, nms_s: float = NMS_S) -> list[int]:
+    """Indices of the touches kept: score >= threshold, most confident first, at most one per
+    ``nms_s`` seconds (two arc boundaries are often found for one touch). Sorted by time."""
+    chosen: list[int] = []
+    for j in np.argsort(-scores):
+        if scores[j] < threshold:
+            break
+        if all(abs(times[j] - times[c]) > nms_s for c in chosen):
+            chosen.append(int(j))
+    return sorted(chosen, key=lambda j: times[j])
+
+
+def match(truth: F64, found: F64, tol: float = 1.0) -> tuple[set[int], set[int]]:
+    """One-to-one matching of reference times to found times within ``tol``, closest first.
+    Returns (matched truth indices, matched found indices)."""
+    pairs = sorted(
+        (abs(float(truth[i]) - float(found[j])), i, j)
+        for i in range(len(truth))
+        for j in range(len(found))
+        if abs(float(truth[i]) - float(found[j])) <= tol
+    )
+    ut: set[int] = set()
+    uf: set[int] = set()
+    for _, i, j in pairs:
+        if i not in ut and j not in uf:
+            ut.add(i)
+            uf.add(j)
+    return ut, uf
+
+
+def balltime_actions(text: str, alignment: list[dict[str, Any]]) -> list[tuple[float, str]]:
+    """(time in the original video, action type) from a *.balltime_actions.txt file, mapped with
+    its *.balltime.json alignment (t = start + (t_cut + 0.5 - cut_start); Balltime's whole-second
+    times are truncated, hence +0.5). Rallies missing from the alignment are skipped."""
+    ref = {int(r["rally"]): r for r in alignment}
+    out: list[tuple[float, str]] = []
+    for line in text.splitlines():
+        if not line.strip() or line.startswith(("#", "R ")):
+            continue
+        rally, mmss, kind = line.split()[:3]
+        r = ref.get(int(rally))
+        if r is None:
+            continue
+        mm, ss = mmss.split(":")
+        t = float(r["start"]) + int(mm) * 60 + int(ss) + 0.5 - float(r["cut_start"])
+        out.append((t, kind))
+    return sorted(out)
