@@ -509,6 +509,16 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   and sets at the net; 6 of 6 checked by eye real after the height condition). All 5 videos
   re-run (version touches-arcs-logreg-serves-reversals-v3). Still missed: shanked receptions after
   aces. Next: side/player attribution, then action types (M19).
+- **Action types (M19, first version, 2026-12-03)**: `vball_ml.actions` (per-touch flight in/out
+  + place in the rally -> multinomial logistic regression; rally grammar from Balltime's lists ->
+  Viterbi; labels aligned to our touches in order per rally). Held-out accuracy: G2S2 80%,
+  Caspian 64%, Carlos G1 S1 70%, Alan Song 49% (volleyball order alone 40-66%); errors mostly
+  neighbours (serve/reception, set/attack, attack/dig). Live: every touch gets a best-guess type
+  (bundled `action_model.json`), shown next to touch times on the video page; all 5 videos re-run.
+  Sides from types (possession changes at reception/dig/free ball received): "same team as the
+  previous touch" 82% right on Caspian, vs ~50% from screen-position clues (tested and dropped).
+  Next: better flight features and more Balltime-labelled matches for types; then sides on the
+  site (one anchor per rally, e.g. a named player clearly at the ball) and names on touches.
 - Next: owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
