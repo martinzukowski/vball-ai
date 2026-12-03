@@ -134,10 +134,13 @@ def candidate_features(
     arcs: list[tuple[int, int, int]],
     player_frames: dict[int, F64] | None = None,
     player_fps: float = 5.0,
+    where: list[dict[str, float]] | None = None,
 ) -> tuple[F32, F64, npt.NDArray[np.int64]]:
     """One row of ``FEATURES`` per boundary between consecutive arcs of a rally, its time in
     seconds and its rally index. ``player_frames``: sampled frame -> boxes [x0, y0, x1, y1, ours,
-    track] in thousandths (players.json), or None (player features then say "no player")."""
+    track] in thousandths (players.json), or None (player features then say "no player").
+    ``where``, if given, gets one entry per candidate: ball position and the nearest player's
+    track, side and distance (for showing touches)."""
     rows: list[list[float]] = []
     times: list[float] = []
     rally_of: list[int] = []
@@ -150,6 +153,12 @@ def candidate_features(
             cos = float(a1.v_last @ a2.v_first) / (sp1 * sp2 + 1e-9)
             t = (e1 + s2) / 2 / fps
             p = (a1.p_last + a2.p_first) / 2
+            near = _player(p, t, player_frames, player_fps)
+            if where is not None:
+                where.append(
+                    {"x": float(p[0]), "y": float(p[1]), "track": near[5], "ours": near[2]}
+                    | {"player_dist": near[0]}
+                )
             rows.append(
                 [
                     float(np.log1p(jump)),
@@ -163,7 +172,7 @@ def candidate_features(
                     float(p[1]),
                     min(t - a, 20.0) / 20,
                     min(e - t, 20.0) / 20,
-                    *_player(p, t, player_frames, player_fps),
+                    *near[:5],
                     float(np.log(a1.n)),
                     float(np.log(a2.n)),
                 ]
@@ -176,16 +185,17 @@ def candidate_features(
 
 def _player(
     p: F64, t: float, frames: dict[int, F64] | None, fps: float
-) -> tuple[float, float, float, float, float]:
-    """(distance, above, ours, height, close count) of the player box nearest the ball."""
+) -> tuple[float, float, float, float, float, float]:
+    """(distance, above, ours, height, close count, track id) of the player box nearest the
+    ball; track -1 when there is none."""
     if not frames:
-        return 9.0, 0.0, 0.0, 0.0, 0.0
+        return 9.0, 0.0, 0.0, 0.0, 0.0, -1.0
     f = round(t * fps)
     boxes = frames.get(f)
     if boxes is None or len(boxes) == 0:
         boxes = frames.get(f - 1)
     if boxes is None or len(boxes) == 0:
-        return 9.0, 0.0, 0.0, 0.0, 0.0
+        return 9.0, 0.0, 0.0, 0.0, 0.0, -1.0
     b = boxes[:, :4] / 1000
     h = np.maximum(b[:, 3] - b[:, 1], 1e-3)
     dx = np.maximum(np.maximum(b[:, 0] - p[0], p[0] - b[:, 2]), 0) * ASPECT
@@ -193,7 +203,15 @@ def _player(
     d = np.hypot(dx, dy) / h
     k = int(np.argmin(d))
     above = float(np.clip((b[k, 1] - p[1]) / h[k], -2, 2))
-    return min(float(d[k]), 9.0), above, float(boxes[k, 4]), float(h[k]), float((d < 0.5).sum())
+    track = float(boxes[k, 5]) if boxes.shape[1] > 5 else -1.0
+    return (
+        min(float(d[k]), 9.0),
+        above,
+        float(boxes[k, 4]),
+        float(h[k]),
+        float((d < 0.5).sum()),
+        track,
+    )
 
 
 @dataclass
@@ -317,3 +335,64 @@ def balltime_actions(text: str, alignment: list[dict[str, Any]]) -> list[tuple[f
         t = float(r["start"]) + int(mm) * 60 + int(ss) + 0.5 - float(r["cut_start"])
         out.append((t, kind))
     return sorted(out)
+
+
+PLAYER_NEAR = 1.0  # a touch is credited to a player box within one box height of the ball
+
+
+def detect(
+    ball: dict[str, Any],
+    rallies: list[tuple[float, float]],
+    players: dict[str, Any] | None,
+    model: TouchModel | None = None,
+) -> dict[str, Any]:
+    """Touches of a video as stored for the site: ``ball`` and ``players`` are the ball.json and
+    players.json contents. Each touch: time, rally index, score, the nearest player's track (if
+    one is within ``PLAYER_NEAR`` box heights) and side ("ours"/"theirs", by that player).
+
+    Side and track are NOT reliable yet and the site doesn't show them: on HJSC Caspian, 57 of 84
+    opponent touches (Balltime's "by Opponent") came out "ours", because near-side players are
+    big on screen and their boxes cover the far court. Times are what's measured (F1 ~0.8)."""
+    fps = float(ball["fps"])
+    x = np.array([np.nan if v is None else v / 1000 for v in ball["x"]], np.float64)
+    y = np.array([np.nan if v is None else v / 1000 for v in ball["y"]], np.float64)
+    frames = (
+        {int(k): np.array(v, np.float64) for k, v in players["frames"].items()} if players else None
+    )
+    where: list[dict[str, float]] = []
+    feats, times, rally = candidate_features(
+        x,
+        y,
+        fps,
+        rallies,
+        segment_arcs(x, y, fps, rallies),
+        frames,
+        float(players["fps"]) if players else 5.0,
+        where,
+    )
+    model = model or default_model()
+    scores = model.scores(feats)
+    touches = []
+    for j in decode(times, scores, model.threshold):
+        w = where[j]
+        near = w["player_dist"] <= PLAYER_NEAR and w["track"] >= 0
+        touches.append(
+            {
+                "t": round(float(times[j]), 2),
+                "rally": int(rally[j]),
+                "score": round(float(scores[j]), 3),
+                "x": round(w["x"] * 1000),
+                "y": round(w["y"] * 1000),
+                "track": int(w["track"]) if near else -1,
+                "side": ("ours" if w["ours"] else "theirs") if near else None,
+            }
+        )
+    return {"version": VERSION, "model": model.trained_on, "touches": touches}
+
+
+def default_model() -> TouchModel:
+    """The model bundled with the package (touch_model.json, trained on the matches it names)."""
+    from importlib import resources
+
+    text = resources.files("vball_ml").joinpath("touch_model.json").read_text(encoding="utf-8")
+    return TouchModel.from_json(text)

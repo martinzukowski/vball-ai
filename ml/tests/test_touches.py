@@ -95,3 +95,40 @@ def test_balltime_times_map_to_the_original_video() -> None:
         {"rally": 2, "cut_start": 12.6, "start": 35.6},
     ]
     assert balltime_actions(text, align) == [(8.5, "Serve"), (37.5, "Serve")]
+
+
+def test_detect_lists_touches_with_the_player_and_side() -> None:
+    from vball_ml.touches import detect
+
+    x, y = path([(0.0, 0.2, 0.15, 0.3, -0.2), (1.5, 0.425, -0.12, 0.5, -0.5)], 3.0)
+    ball = {
+        "fps": FPS,
+        "x": [None if np.isnan(v) else round(v * 1000) for v in x],
+        "y": [None if np.isnan(v) else round(v * 1000) for v in y],
+    }
+    boxes = [[400, 480, 460, 800, 1, 3], [800, 500, 850, 800, 0, 4]]
+    players = {"fps": 5.0, "frames": {"7": boxes, "8": boxes}}
+    # a model that calls any big velocity change a touch
+    jump_only = TouchModel(
+        [0.0] * len(FEATURES),
+        [1.0] * len(FEATURES),
+        [8.0 if f == "log_jump" else 0.0 for f in FEATURES],
+        -2.0,
+        0.5,
+        ["test"],
+    )
+    out = detect(ball, [(0.0, 3.0)], players, jump_only)
+    assert len(out["touches"]) == 1
+    t = out["touches"][0]
+    assert abs(t["t"] - 1.5) < 0.1
+    assert t["rally"] == 0
+    assert t["track"] == 3
+    assert t["side"] == "ours"
+
+
+def test_bundled_model_loads() -> None:
+    from vball_ml.touches import default_model
+
+    m = default_model()
+    assert len(m.weights) == len(FEATURES)
+    assert 0 < m.threshold < 1
