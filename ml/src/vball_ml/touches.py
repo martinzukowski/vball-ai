@@ -33,7 +33,7 @@ ARC_MAX_GAP = 15  # frames (0.5 s at 30 fps) one arc may skip
 ARC_MIN_PTS = 5
 NMS_S = 0.45  # at most one touch per this many seconds
 TAIL_S = 3.0  # rule baseline: our rally ends sit ~4.7 s after the last touch (Balltime padding)
-VERSION = "touches-arcs-logreg-serves-v2"
+VERSION = "touches-arcs-logreg-serves-reversals-v3"
 
 FEATURES = (
     "log_jump",  # velocity change between the arcs, in units of the ball's speed
@@ -366,7 +366,10 @@ def detect(
     )
     model = model or default_model()
     scores = model.scores(feats)
-    found = {round(float(times[j]), 3): j for j in decode(times, scores, model.threshold)}
+    kept = [float(times[j]) for j in decode(times, scores, model.threshold)]
+    rescued = set(rescue_reversals(feats, times, kept)) - set(kept)
+    index = {round(float(times[j]), 3): j for j in range(len(times))}
+    found = {round(t, 3): index[round(t, 3)] for t in [*kept, *rescued]}
     touches: list[dict[str, Any]] = []
     for t in fix_serves(x, y, fps, rallies, arcs, list(found)):
         j = found.get(round(t, 3))
@@ -397,6 +400,11 @@ def detect(
                 "y": round(w["y"] * 1000),
                 "track": int(w["track"]) if near else -1,
                 "side": ("ours" if w["ours"] else "theirs") if near else None,
+                **(
+                    {"reversal": True}
+                    if round(float(times[j]), 3) in {round(r, 3) for r in rescued}
+                    else {}
+                ),
             }
         )
     return {"version": VERSION, "model": model.trained_on, "touches": touches}
@@ -467,3 +475,37 @@ def fix_serves(
             kept.append(t)
         out += kept
     return sorted(out)
+
+
+REVERSAL_COS = -0.4  # the ball comes back the way it came (blocks, sets at the net)
+REVERSAL_SPEED = 0.4  # ...arriving fast (screen widths per second)
+REVERSAL_AFTER = (0.15, 0.7)  # ...this soon after the previous touch (s)
+REVERSAL_PLAYER = 0.3  # ...at a player (box heights)
+REVERSAL_HIGH = -0.5  # ...at the player's upper half or above (not a bounce at their feet)
+
+
+def rescue_reversals(feats: F32, times: F64, kept: list[float]) -> list[float]:
+    """Touches the model skips: a fast ball that reverses at a player shortly after the previous
+    touch. Mostly blocks (Balltime never lists blocks, so the model learned to skip them; owner's
+    feedback 2026-12-03) and sets or tips at the net. Checked by eye on HJSC G2S2: a block at the
+    net (208.0 s), a jump set at the net (503.2 s), a touch at a mid-court player's hands
+    (458.6 s). Of 8 checked by eye (G2S2, Alan Song), 6 were real touches incl. 3 blocks; the 2
+    others had the ball at the player's feet (-1.05, -1.19 box heights; a floor bounce), hence
+    ``REVERSAL_HIGH`` (the real ones were -0.22 to +0.03). Returns ``kept`` plus rescued times."""
+    cos = feats[:, FEATURES.index("cos_angle")]
+    speed = np.expm1(feats[:, FEATURES.index("log_speed_in")])
+    dist = feats[:, FEATURES.index("player_dist")]
+    high = feats[:, FEATURES.index("above_player")]
+    out = sorted(kept)
+    lo, hi = REVERSAL_AFTER
+    for j in np.argsort(times):
+        t = float(times[j])
+        if cos[j] >= REVERSAL_COS or speed[j] < REVERSAL_SPEED or dist[j] > REVERSAL_PLAYER:
+            continue
+        if high[j] < REVERSAL_HIGH:
+            continue
+        before = [k for k in out if k < t - 1e-6]
+        if any(abs(k - t) <= lo for k in out) or not before or not lo <= t - before[-1] <= hi:
+            continue
+        out = sorted([*out, t])
+    return out

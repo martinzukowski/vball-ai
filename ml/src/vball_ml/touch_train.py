@@ -26,6 +26,7 @@ from vball_ml.touches import (
     fit,
     fix_serves,
     match,
+    rescue_reversals,
     rule_scores,
     segment_arcs,
 )
@@ -68,10 +69,16 @@ def load_match(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def score(
-    m: dict[str, Any], scores: np.ndarray, threshold: float, serves: bool = True
+    m: dict[str, Any],
+    scores: np.ndarray,
+    threshold: float,
+    serves: bool = True,
+    reversals: bool = False,
 ) -> dict[str, Any]:
     keep = decode(m["times"], scores, threshold)
     found = [float(t) for t in m["times"][keep]]
+    if reversals:
+        found = rescue_reversals(m["feats"], m["times"], found)
     if serves:
         x, y, fps, rallies, arcs = m["path"]
         found = fix_serves(x, y, fps, rallies, arcs, found)
@@ -108,10 +115,12 @@ def main() -> None:
         p = model.scores(held["feats"])
         before = score(held, p, model.threshold, serves=False)
         after = score(held, p, model.threshold)
+        rev = score(held, p, model.threshold, reversals=True)
         rules = score(held, rule_scores(held["feats"]), 0.5)
         print(f"held out {held['name']}:")
         print(f"  model          {before}")
         print(f"  model + serves {after}")
+        print(f"  + reversals    {rev}")
         print(f"  rules + serves {rules}")
     if args.out:
         model = fit(

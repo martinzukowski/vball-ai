@@ -160,3 +160,28 @@ def test_extra_touches_at_the_server_are_merged_and_earlier_ones_dropped() -> No
     # -0.3: before the serve; 0.0: the serve; 0.1: the server again (same spot); 2.5: a touch
     out = fix_serves(x, y, FPS, rallies, arcs, [-0.3, 0.0, 0.1, 2.5])
     assert out == [0.0, 2.5]
+
+
+def test_a_fast_reversal_at_a_player_soon_after_a_touch_is_a_touch() -> None:
+    from vball_ml.touches import rescue_reversals
+
+    def cand(cos: float, speed: float, dist: float, above: float) -> np.ndarray:
+        row = np.zeros(len(FEATURES), np.float32)
+        row[FEATURES.index("cos_angle")] = cos
+        row[FEATURES.index("log_speed_in")] = np.log1p(speed)
+        row[FEATURES.index("player_dist")] = dist
+        row[FEATURES.index("above_player")] = above
+        return row
+
+    # attack at 1.0 s; 1.3: a block (ball comes back off raised hands); 1.6: a bounce at a
+    # player's feet; 2.9: a slow turn; 4.5: a reversal long after the last touch
+    feats = np.stack(
+        [
+            cand(-0.9, 0.8, 0.05, 0.0),
+            cand(-0.9, 0.8, 0.05, -1.1),
+            cand(-0.9, 0.1, 0.05, 0.0),
+            cand(-0.9, 0.8, 0.05, 0.0),
+        ]
+    )
+    times = np.array([1.3, 1.6, 2.9, 4.5])
+    assert rescue_reversals(feats, times, [1.0]) == [1.0, 1.3]
