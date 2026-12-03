@@ -497,6 +497,18 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   Model trained on all four: `ml/src/vball_ml/touch_model.json`. Ball + players now also tracked
   for Caspian, Carlos G1 S1 and G1 S2. Next: run touches in the cloud job, show them on the
   video page, then action types (M19).
+- **Touches on the site (2026-12-03)**: worker step `find_touches` (after ball + players, CPU,
+  ~5 s/video; `touches_only` jobs for already-tracked videos), API `GET /videos/{id}/ball-touches`
+  (the old hand-marking API keeps `/touches`), video page: "Show touches" ticks on the seek bar,
+  touch count per rally, clickable touch times for the current rally. Who touched is not shown:
+  side/track attribution is wrong for ~2/3 of opponent touches (Caspian, vs Balltime "by").
+  Owner's review: ~85% right; serves missed or doubled, blocks not counted, some net touches
+  missed. Fixes: `fix_serves` (one serve per rally at the first arc travelling >= 0.1; serves
+  found 132 -> 148 of 179 across the 4 matches, unseen-gym F1 0.79 -> 0.82) and
+  `rescue_reversals` (fast reversal at a player's raised hands 0.15-0.7 s after a touch: blocks
+  and sets at the net; 6 of 6 checked by eye real after the height condition). All 5 videos
+  re-run (version touches-arcs-logreg-serves-reversals-v3). Still missed: shanked receptions after
+  aces. Next: side/player attribution, then action types (M19).
 - Next: owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
