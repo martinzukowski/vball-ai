@@ -33,7 +33,7 @@ ARC_MAX_GAP = 15  # frames (0.5 s at 30 fps) one arc may skip
 ARC_MIN_PTS = 5
 NMS_S = 0.45  # at most one touch per this many seconds
 TAIL_S = 3.0  # rule baseline: our rally ends sit ~4.7 s after the last touch (Balltime padding)
-VERSION = "touches-arcs-logreg-serves-reversals-v3"
+VERSION = "touches-arcs-logreg-serves-reversals-v4"
 
 FEATURES = (
     "log_jump",  # velocity change between the arcs, in units of the ball's speed
@@ -288,16 +288,66 @@ def rule_scores(feats: F32) -> F64:
     return ((jump >= 0.5) & (to_end > TAIL_S)).astype(np.float64)
 
 
-def decode(times: F64, scores: F64, threshold: float, nms_s: float = NMS_S) -> list[int]:
+STRAIGHT_COS = 0.95  # a "touch" where the ball goes on the same way...
+STRAIGHT_JUMP = 0.3  # ...at nearly the same speed is an arc-fit split, not a touch
+STRONG_JUMP = 1.2  # two candidates that both change the ball's velocity this much...
+NMS_STRONG_S = 0.3  # ...may be this close (a hard attack and the dig right after it)
+
+
+def not_touches(feats: F32) -> npt.NDArray[np.bool_]:
+    """Candidates where the ball goes on the same way at nearly the same speed: the arc fit
+    split one flight (often the serve's: owner's feedback 2026-12-03, HJSC G2S2 rally 25 had
+    three such "touches" on the serve). Held out on 4 matches, zeroing them raised F1 on all
+    four (0.850/0.721/0.824/0.814 -> 0.864/0.722/0.841/0.832)."""
+    cos = feats[:, FEATURES.index("cos_angle")]
+    jump = np.expm1(feats[:, FEATURES.index("log_jump")])
+    out: npt.NDArray[np.bool_] = (cos > STRAIGHT_COS) & (jump < STRAIGHT_JUMP)
+    return out
+
+
+def decode(
+    times: F64,
+    scores: F64,
+    threshold: float,
+    nms_s: float = NMS_S,
+    jumps: F64 | None = None,
+) -> list[int]:
     """Indices of the touches kept: score >= threshold, most confident first, at most one per
-    ``nms_s`` seconds (two arc boundaries are often found for one touch). Sorted by time."""
+    ``nms_s`` seconds (two arc boundaries are often found for one touch). With ``jumps``
+    (velocity change per candidate), two that both jump by ``STRONG_JUMP`` may be
+    ``NMS_STRONG_S`` apart: a hard attack and the dig 0.4 s later were one touch before
+    (owner's feedback, Alan Song 1:23). Sorted by time."""
     chosen: list[int] = []
     for j in np.argsort(-scores):
         if scores[j] < threshold:
             break
-        if all(abs(times[j] - times[c]) > nms_s for c in chosen):
+        ok = True
+        for c in chosen:
+            strong = jumps is not None and min(jumps[j], jumps[c]) >= STRONG_JUMP
+            if abs(times[j] - times[c]) <= (NMS_STRONG_S if strong else nms_s):
+                ok = False
+                break
+        if ok:
             chosen.append(int(j))
     return sorted(chosen, key=lambda j: times[j])
+
+
+def select(
+    feats: F32,
+    times: F64,
+    scores: F64,
+    threshold: float,
+    path: tuple[F64, F64, float, list[tuple[float, float]], list[tuple[int, int, int]]],
+) -> tuple[list[float], set[float]]:
+    """The full pick used on the site: drop straight-on splits, decode, rescue reversals, fix
+    serves, move a serve found at the toss to the hit. Returns (touch times, rescued times)."""
+    x, y, fps, rallies, arcs = path
+    scores = np.where(not_touches(feats), 0.0, scores)
+    jumps = np.expm1(feats[:, FEATURES.index("log_jump")]).astype(np.float64)
+    kept = [float(times[j]) for j in decode(times, scores, threshold, jumps=jumps)]
+    rescued = set(rescue_reversals(feats, times, kept)) - set(kept)
+    found = fix_serves(x, y, fps, rallies, arcs, [*kept, *rescued])
+    return serve_at_hit(feats, times, rallies, found), rescued
 
 
 def match(truth: F64, found: F64, tol: float = 1.0) -> tuple[set[int], set[int]]:
@@ -366,13 +416,11 @@ def detect(
     )
     model = model or default_model()
     scores = model.scores(feats)
-    kept = [float(times[j]) for j in decode(times, scores, model.threshold)]
-    rescued = set(rescue_reversals(feats, times, kept)) - set(kept)
+    picked, rescued = select(feats, times, scores, model.threshold, (x, y, fps, rallies, arcs))
     index = {round(float(times[j]), 3): j for j in range(len(times))}
-    found = {round(t, 3): index[round(t, 3)] for t in [*kept, *rescued]}
     touches: list[dict[str, Any]] = []
-    for t in fix_serves(x, y, fps, rallies, arcs, list(found)):
-        j = found.get(round(t, 3))
+    for t in picked:
+        j = index.get(round(t, 3))
         if j is None:  # a serve with no candidate: its place on the ball path
             g = min(max(round(t * fps), 0), len(x) - 1)
             ri = next((i for i, (a, e) in enumerate(rallies) if a - 0.5 <= t <= e + 0.5), -1)
@@ -475,6 +523,34 @@ def fix_serves(
             kept.append(t)
         out += kept
     return sorted(out)
+
+
+SERVE_HIT_S = 1.5  # the touch after the "serve" this soon...
+SERVE_HIT_SPEED = 1.2  # ...sending the ball off this fast (screen widths per second)...
+SERVE_HIT_RATIO = 2.5  # ...and this many times faster than it came: the toss was found, not the hit
+
+
+def serve_at_hit(
+    feats: F32, times: F64, rallies: list[tuple[float, float]], found: list[float]
+) -> list[float]:
+    """When the first two touches of a rally are a slow ball (the toss) then a hard one, the
+    second is the serve and the first is dropped (HJSC G2S2 rally 25: the "serve" was the toss
+    and the real serve came out as a reception). Held out on 4 matches: F1 up on two, same on
+    two."""
+    index = {round(float(t), 3): j for j, t in enumerate(times)}
+    s_in = np.expm1(feats[:, FEATURES.index("log_speed_in")])
+    s_out = np.expm1(feats[:, FEATURES.index("log_speed_out")])
+    out: list[float] = []
+    for a, e in rallies:
+        mine = sorted(t for t in found if a - 0.5 <= t <= e + 0.5)
+        if len(mine) >= 2 and mine[1] - mine[0] <= SERVE_HIT_S:
+            j = index.get(round(mine[1], 3))
+            hard = j is not None and s_out[j] >= max(SERVE_HIT_SPEED, SERVE_HIT_RATIO * s_in[j])
+            if hard:
+                mine = mine[1:]
+        out += mine
+    outside = {t for t in found if not any(a - 0.5 <= t <= e + 0.5 for a, e in rallies)}
+    return sorted(set(out) | outside)
 
 
 REVERSAL_COS = -0.4  # the ball comes back the way it came (blocks, sets at the net)

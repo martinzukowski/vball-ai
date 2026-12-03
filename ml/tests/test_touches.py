@@ -185,3 +185,34 @@ def test_a_fast_reversal_at_a_player_soon_after_a_touch_is_a_touch() -> None:
     )
     times = np.array([1.3, 1.6, 2.9, 4.5])
     assert rescue_reversals(feats, times, [1.0]) == [1.0, 1.3]
+
+
+def test_straight_on_splits_are_not_touches() -> None:
+    from vball_ml.touches import FEATURES, not_touches
+
+    feats = np.zeros((2, len(FEATURES)), np.float32)
+    feats[:, FEATURES.index("cos_angle")] = [1.0, -0.9]
+    feats[:, FEATURES.index("log_jump")] = np.log1p([0.1, 1.5])
+    assert not_touches(feats).tolist() == [True, False]
+
+
+def test_two_strong_touches_may_be_close() -> None:
+    from vball_ml.touches import decode
+
+    times = np.array([10.0, 10.4])
+    scores = np.array([0.9, 0.8])
+    assert decode(times, scores, 0.5) == [0]  # one per 0.45 s
+    assert decode(times, scores, 0.5, jumps=np.array([1.5, 1.4])) == [0, 1]  # attack, then dig
+    assert decode(times, scores, 0.5, jumps=np.array([1.5, 0.5])) == [0]
+
+
+def test_serve_moves_from_the_toss_to_the_hit() -> None:
+    from vball_ml.touches import FEATURES, serve_at_hit
+
+    times = np.array([1.0, 1.8, 3.0])
+    feats = np.zeros((3, len(FEATURES)), np.float32)
+    feats[:, FEATURES.index("log_speed_in")] = np.log1p([0.3, 0.4, 0.5])
+    feats[:, FEATURES.index("log_speed_out")] = np.log1p([0.4, 2.0, 0.5])
+    assert serve_at_hit(feats, times, [(0.0, 5.0)], [1.0, 1.8, 3.0]) == [1.8, 3.0]
+    feats[1, FEATURES.index("log_speed_out")] = np.log1p(0.6)  # not a hard hit: keep both
+    assert serve_at_hit(feats, times, [(0.0, 5.0)], [1.0, 1.8, 3.0]) == [1.0, 1.8, 3.0]

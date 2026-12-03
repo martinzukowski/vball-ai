@@ -519,6 +519,19 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   previous touch" 82% right on Caspian, vs ~50% from screen-position clues (tested and dropped).
   Next: better flight features and more Balltime-labelled matches for types; then sides on the
   site (one anchor per rally, e.g. a named player clearly at the ball) and names on touches.
+- **Touch fixes from the owner's review of types (2026-12-03)**: the owner saw extra "touches"
+  on the serve's flight (G2S2 rally 25: four labels in 2 s, all the serve), the dig right after a
+  hard attack missed (Alan Song 1:23, so later labels shifted) and quick attacks missed. Counted
+  across the 4 labelled matches: ~1 serve in 10 had extras, ~1 attack in 5 missed. Fixes (all in
+  `touches.select`, used by the site and by `touch_train`): `not_touches` (ball goes on the same
+  way at nearly the same speed = an arc-fit split), `decode` lets two strong touches (velocity
+  jump >= 1.2) be 0.3 s apart, `serve_at_hit` (slow toss then a hard hit: the hit is the serve).
+  Held-out F1: G2S2 0.850 -> 0.866, Alan 0.721 -> 0.726, Caspian 0.824 -> 0.848, Carlos 0.814 ->
+  0.832; serve-flight extras 21 -> ~14. Types retrained on the new touches: G2S2 80 -> 84%,
+  Caspian 64 -> 69%, Carlos 70 -> 75%, Alan 49 -> 48%. Both reported moments now right. Not
+  fixed: quick attacks where the tracker loses the ball for ~1 s (G2S2 168.5 s); a "lost ball
+  after a touch" rescue found ~half real and lowered F1 on 3 of 4, so it's not shipped. Version
+  touches-arcs-logreg-serves-reversals-v4.
 - Next: owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
