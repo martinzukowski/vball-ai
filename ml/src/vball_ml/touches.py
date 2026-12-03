@@ -367,7 +367,7 @@ def detect(
     model = model or default_model()
     scores = model.scores(feats)
     found = {round(float(times[j]), 3): j for j in decode(times, scores, model.threshold)}
-    touches = []
+    touches: list[dict[str, Any]] = []
     for t in fix_serves(x, y, fps, rallies, arcs, list(found)):
         j = found.get(round(t, 3))
         if j is None:  # a serve with no candidate: its place on the ball path
@@ -436,7 +436,7 @@ def fix_serves(
     for ri, (a, e) in enumerate(rallies):
         mine = sorted(t for t in times if a - 0.5 <= t <= e + 0.5)
         # the serve starts the first arc that travels (bounces and the toss barely move)
-        flight = None
+        flight: tuple[int, _Arc] | None = None
         for r, s0, f0 in arcs:
             if r != ri:
                 continue

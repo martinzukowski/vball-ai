@@ -73,16 +73,16 @@ def score(
     keep = decode(m["times"], scores, threshold)
     found = [float(t) for t in m["times"][keep]]
     if serves:
-        found = fix_serves(*m["path"], found)
+        x, y, fps, rallies, arcs = m["path"]
+        found = fix_serves(x, y, fps, rallies, arcs, found)
     ut, uf = match(m["truth"], np.array(found))
-    keep = found
     rec = len(ut) / max(len(m["truth"]), 1)
-    prec = len(uf) / max(len(keep), 1)
+    prec = len(uf) / max(len(found), 1)
     return {
         "found": round(rec, 3),
         "precision": round(prec, 3),
         "f1": round(2 * rec * prec / max(rec + prec, 1e-9), 3),
-        "touches": len(keep),
+        "touches": len(found),
         "reference": len(m["truth"]),
         "serves_found": f"{sum(1 for i in ut if m['kinds'][i] == 'Serve')}/"
         f"{sum(1 for k in m['kinds'] if k == 'Serve')}",
