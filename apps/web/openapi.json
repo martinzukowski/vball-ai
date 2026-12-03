@@ -1784,6 +1784,55 @@
         ]
       }
     },
+    "/videos/{video_id}/ball-touches": {
+      "get": {
+        "description": "Ball touches of the active analysis ({version, model, touches: [{t, rally, score, x, y,\ntrack, side}]}; times in seconds, side/track not reliable yet); 404 when there are none.",
+        "operationId": "getBallTouches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BallTrackUrl"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ball Touches",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
     "/videos/{video_id}/highlights": {
       "get": {
         "operationId": "listHighlightExports",

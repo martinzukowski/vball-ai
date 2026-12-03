@@ -78,6 +78,8 @@ export function VideoPlayer() {
   const [showBall, setShowBall] = useState(false);
   const [players, setPlayers] = useState<PlayerTracks | null>(null);
   const [showPlayers, setShowPlayers] = useState(false);
+  const [touches, setTouches] = useState<number[] | null>(null); // touch times (s), if found
+  const [showTouches, setShowTouches] = useState(true);
   const [people, setPeople] = useState<People | null>(null);
   const [naming, setNaming] = useState(false);
   const names = useMemo(
@@ -127,6 +129,23 @@ export function VideoPlayer() {
       if (!r.data || stale) return;
       const res = await fetch(r.data.url);
       if (res.ok && !stale) setBall((await res.json()) as BallTrack);
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [id, data?.analysis?.run_id]);
+  // Ball touches (if found for this video): times only; who touched isn't reliable yet.
+  useEffect(() => {
+    let stale = false;
+    void (async () => {
+      const r = await authedApi().GET("/videos/{video_id}/ball-touches", {
+        params: { path: { video_id: id } },
+      });
+      if (!r.data || stale) return;
+      const res = await fetch(r.data.url);
+      if (!res.ok || stale) return;
+      const body = (await res.json()) as { touches: { t: number }[] };
+      setTouches(body.touches.map((x) => x.t).sort((a, b) => a - b));
     })();
     return () => {
       stale = true;
@@ -265,6 +284,16 @@ export function VideoPlayer() {
             Show players
           </label>
         )}
+        {touches && touches.length > 0 && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showTouches}
+              onChange={(e) => setShowTouches(e.target.checked)}
+            />
+            Show touches
+          </label>
+        )}
         {people && (
           <button
             type="button"
@@ -292,6 +321,7 @@ export function VideoPlayer() {
               ball={showBall ? ball : null}
               players={showPlayers ? players : null}
               names={names}
+              touches={showTouches ? touches : null}
             />
           ) : (
             <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-slate-900 text-slate-400">
@@ -391,10 +421,13 @@ export function VideoPlayer() {
             )}
             {shown.map((r) => {
               const active = selected?.id === r.id;
+              const rallyTouches = (touches ?? []).filter(
+                (t) => t >= r.start_t - 0.5 && t <= r.end_t + 0.5,
+              );
               return (
                 <li
                   key={r.id}
-                  className={`flex items-center gap-2 border-b border-slate-100 px-3 dark:border-slate-900 ${
+                  className={`flex flex-wrap items-center gap-x-2 border-b border-slate-100 px-3 dark:border-slate-900 ${
                     active ? "bg-blue-600 text-white" : ""
                   }`}
                 >
@@ -420,6 +453,7 @@ export function VideoPlayer() {
                       </span>
                     )}
                     <span className={`ml-auto text-xs tabular-nums ${active ? "text-white/80" : "text-slate-500"}`}>
+                      {showTouches && rallyTouches.length > 0 && `${rallyTouches.length} touches · `}
                       {Math.round(r.end_t - r.start_t)}s
                     </span>
                   </button>
@@ -431,6 +465,26 @@ export function VideoPlayer() {
                   >
                     {stars.has(r.id) ? "★" : "☆"}
                   </button>
+                  {active && showTouches && rallyTouches.length > 0 && (
+                    <div className="flex basis-full flex-wrap gap-1 pb-2">
+                      {rallyTouches.map((t, k) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => {
+                            const v = videoRef.current;
+                            if (!v) return;
+                            v.currentTime = Math.max(r.start_t, t - 1);
+                            void v.play();
+                          }}
+                          title={`Touch ${k + 1}: play from just before it`}
+                          className="rounded bg-white/20 px-1.5 py-0.5 text-[11px] tabular-nums hover:bg-white/35"
+                        >
+                          {clock(t)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </li>
               );
             })}

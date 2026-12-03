@@ -95,6 +95,7 @@ export function RallyVideo({
   ball,
   players,
   names,
+  touches,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   src: string;
@@ -104,6 +105,7 @@ export function RallyVideo({
   ball?: BallTrack | null;
   players?: PlayerTracks | null;
   names?: Map<number, Named> | null;
+  touches?: number[] | null; // ball touch times (s): ticks on the seek bar
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -228,6 +230,14 @@ export function RallyVideo({
                     left: `${(r.start_t / duration) * 100}%`,
                     width: `${Math.max(0.2, ((r.end_t - r.start_t) / duration) * 100)}%`,
                   }}
+                />
+              ))}
+            {duration > 0 &&
+              touches?.map((t) => (
+                <div
+                  key={t}
+                  className="absolute -inset-y-0.5 w-px bg-amber-300"
+                  style={{ left: `${(t / duration) * 100}%` }}
                 />
               ))}
             <div

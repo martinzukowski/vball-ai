@@ -256,6 +256,40 @@ def track_players(
         return None
 
 
+def find_touches(
+    ctx: JobContext,
+    storage: ObjectStorage,
+    work: Path,
+    ball_key: str,
+    players_key: Any,
+    rallies: list[tuple[float, float]],
+    out_key: str,
+) -> str | None:
+    """Ball touches (vball_ml.touches: gravity arcs + learned scoring) from the stored ball path
+    and player boxes, saved as JSON. CPU only, a few seconds. Failures are logged, not raised
+    (touches are extra)."""
+    try:
+        from vball_ml.touches import detect
+
+        with ctx.stage("touches"):
+            bpath = work / "ball_for_touches.json"
+            storage.download(ball_key, str(bpath))
+            players = None
+            if players_key:
+                ppath = work / "players_for_touches.json"
+                storage.download(str(players_key), str(ppath))
+                players = json.loads(ppath.read_text())
+            out = detect(json.loads(bpath.read_text()), rallies, players)
+            path = work / "touches.json"
+            path.write_text(json.dumps(out, separators=(",", ":")))
+            storage.upload(str(path), out_key, "application/json")
+        log.info("touches_found", touches=len(out["touches"]))
+        return out_key
+    except Exception as exc:
+        log.error("touches_failed", error=type(exc).__name__, detail=str(exc)[:300])
+        return None
+
+
 def carry_names(
     storage: ObjectStorage,
     work: Path,
@@ -458,6 +492,7 @@ def run_analyze(ctx: JobContext, settings: Settings, storage: ObjectStorage) -> 
 
     params["ball_key"] = ball_key
     params["players_key"] = previous_key(ctx, video.id, "players_key")
+    params["touches_key"] = previous_key(ctx, video.id, "touches_key")
 
     def finalize(conn: Connection) -> None:
         conn.execute(
@@ -550,7 +585,8 @@ def run_ball_only(
     if ctx.job.params.get("relink"):
         return relink_ball(ctx, storage, video, run.params or {}, rallies, settings)
     run_id = run.id
-    do_ball = not ctx.job.params.get("players_only")
+    touches_only = bool(ctx.job.params.get("touches_only"))
+    do_ball = not ctx.job.params.get("players_only") and not touches_only
     # The original is deleted once the ball has been tracked; re-tracking (e.g. with a better
     # detector) then reads the 720p playback copy, decoded to the same 1024x576 frames.
     had_original = video.original_deleted_at is None
@@ -574,7 +610,9 @@ def run_ball_only(
                 raise RuntimeError("ball tracking failed")
             added["ball_key"] = key
         # "no_players": re-track the ball only (e.g. a new ball detector), keep the players
-        do_players = settings.players_tracking and not ctx.job.params.get("no_players")
+        do_players = (
+            settings.players_tracking and not ctx.job.params.get("no_players") and not touches_only
+        )
         if do_players and video.proxy_key and rallies:
             pkey = track_players(
                 ctx,
@@ -589,6 +627,19 @@ def run_ball_only(
             )
             if pkey:
                 added["players_key"] = pkey
+        params = (run.params or {}) | added
+        if params.get("ball_key") and rallies:
+            tkey = find_touches(
+                ctx,
+                storage,
+                Path(tmp),
+                str(params["ball_key"]),
+                params.get("players_key"),
+                rallies,
+                f"artifacts/{video.owner_id}/{video.id}/{run_id}/touches.json",
+            )
+            if tkey:
+                added["touches_key"] = tkey
     if not added:
         raise RuntimeError("nothing was tracked")
 

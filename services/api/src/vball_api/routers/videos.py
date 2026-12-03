@@ -971,6 +971,23 @@ async def get_player_tracks(
     return BallTrackUrl(url=await to_thread.run_sync(storage.presign_get, str(key), 3600, None))
 
 
+@router.get("/{video_id}/ball-touches", response_model=BallTrackUrl, operation_id="getBallTouches")
+async def get_ball_touches(
+    video_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage
+) -> BallTrackUrl:
+    """Ball touches of the active analysis ({version, model, touches: [{t, rally, score, x, y,
+    track, side}]}; times in seconds, side/track not reliable yet); 404 when there are none."""
+    video = await load_owned(db, user, video_id)
+    params = await db.scalar(
+        select(AnalysisRun.params).where(AnalysisRun.video_id == video.id, AnalysisRun.is_active)
+    )
+    await db.commit()  # release the row lock taken by load_owned
+    key = (params or {}).get("touches_key")
+    if not key:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no touches for this video")
+    return BallTrackUrl(url=await to_thread.run_sync(storage.presign_get, str(key), 3600, None))
+
+
 class PeopleOut(BaseModel):
     """Files for the name grid (all presigned links, valid for an hour)."""
 
