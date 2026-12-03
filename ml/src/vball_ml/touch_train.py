@@ -24,6 +24,7 @@ from vball_ml.touches import (
     candidate_features,
     decode,
     fit,
+    fix_serves,
     match,
     rule_scores,
     segment_arcs,
@@ -55,12 +56,26 @@ def load_match(spec: dict[str, Any]) -> dict[str, Any]:
     _, uf = match(truth, times)
     labels = np.zeros(len(times), np.float32)
     labels[list(uf)] = 1
-    return {"name": spec["name"], "feats": feats, "times": times, "truth": truth, "labels": labels}
+    return {
+        "name": spec["name"],
+        "feats": feats,
+        "times": times,
+        "truth": truth,
+        "labels": labels,
+        "kinds": [k for _, k in acts],
+        "path": (x, y, fps, rallies, arcs),
+    }
 
 
-def score(m: dict[str, Any], scores: np.ndarray, threshold: float) -> dict[str, float]:
+def score(
+    m: dict[str, Any], scores: np.ndarray, threshold: float, serves: bool = True
+) -> dict[str, Any]:
     keep = decode(m["times"], scores, threshold)
-    ut, uf = match(m["truth"], m["times"][keep])
+    found = [float(t) for t in m["times"][keep]]
+    if serves:
+        found = fix_serves(*m["path"], found)
+    ut, uf = match(m["truth"], np.array(found))
+    keep = found
     rec = len(ut) / max(len(m["truth"]), 1)
     prec = len(uf) / max(len(keep), 1)
     return {
@@ -69,6 +84,8 @@ def score(m: dict[str, Any], scores: np.ndarray, threshold: float) -> dict[str, 
         "f1": round(2 * rec * prec / max(rec + prec, 1e-9), 3),
         "touches": len(keep),
         "reference": len(m["truth"]),
+        "serves_found": f"{sum(1 for i in ut if m['kinds'][i] == 'Serve')}/"
+        f"{sum(1 for k in m['kinds'] if k == 'Serve')}",
     }
 
 
@@ -88,9 +105,14 @@ def main() -> None:
             np.concatenate([m["labels"] for m in rest]),
             [m["name"] for m in rest],
         )
-        learned = score(held, model.scores(held["feats"]), model.threshold)
+        p = model.scores(held["feats"])
+        before = score(held, p, model.threshold, serves=False)
+        after = score(held, p, model.threshold)
         rules = score(held, rule_scores(held["feats"]), 0.5)
-        print(f"held out {held['name']}: model {learned} | rules {rules}")
+        print(f"held out {held['name']}:")
+        print(f"  model          {before}")
+        print(f"  model + serves {after}")
+        print(f"  rules + serves {rules}")
     if args.out:
         model = fit(
             np.concatenate([m["feats"] for m in matches]),

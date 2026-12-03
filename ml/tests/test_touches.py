@@ -118,8 +118,9 @@ def test_detect_lists_touches_with_the_player_and_side() -> None:
         ["test"],
     )
     out = detect(ball, [(0.0, 3.0)], players, jump_only)
-    assert len(out["touches"]) == 1
-    t = out["touches"][0]
+    serve, t = out["touches"]  # every rally gets its serve: here where the first flight starts
+    assert serve["serve"] is True
+    assert serve["t"] < 0.1
     assert abs(t["t"] - 1.5) < 0.1
     assert t["rally"] == 0
     assert t["track"] == 3
@@ -132,3 +133,30 @@ def test_bundled_model_loads() -> None:
     m = default_model()
     assert len(m.weights) == len(FEATURES)
     assert 0 < m.threshold < 1
+
+
+def test_serve_is_added_where_the_first_real_flight_starts() -> None:
+    from vball_ml.touches import fix_serves
+
+    # a bounce before serving (barely moves), then the serve flies across, then a touch at 2.5 s
+    x, y = path(
+        [(0.0, 0.1, 0.0, 0.70, -0.1), (0.6, 0.1, 0.35, 0.65, -0.6), (2.5, 0.75, -0.2, 0.5, -0.5)],
+        4.0,
+    )
+    rallies = [(0.0, 4.0)]
+    arcs = segment_arcs(x, y, FPS, rallies)
+    out = fix_serves(x, y, FPS, rallies, arcs, [2.5])
+    assert len(out) == 2
+    assert abs(out[0] - 0.6) < 0.1  # the serve, not the bounce at 0 s
+    assert out[1] == 2.5
+
+
+def test_extra_touches_at_the_server_are_merged_and_earlier_ones_dropped() -> None:
+    from vball_ml.touches import fix_serves
+
+    x, y = path([(0.0, 0.1, 0.35, 0.65, -0.6), (2.5, 0.975, -0.2, 0.5, -0.5)], 4.0)
+    rallies = [(0.0, 4.0)]
+    arcs = segment_arcs(x, y, FPS, rallies)
+    # -0.3: before the serve; 0.0: the serve; 0.1: the server again (same spot); 2.5: a touch
+    out = fix_serves(x, y, FPS, rallies, arcs, [-0.3, 0.0, 0.1, 2.5])
+    assert out == [0.0, 2.5]

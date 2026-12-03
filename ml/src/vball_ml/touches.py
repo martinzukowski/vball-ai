@@ -33,7 +33,7 @@ ARC_MAX_GAP = 15  # frames (0.5 s at 30 fps) one arc may skip
 ARC_MIN_PTS = 5
 NMS_S = 0.45  # at most one touch per this many seconds
 TAIL_S = 3.0  # rule baseline: our rally ends sit ~4.7 s after the last touch (Balltime padding)
-VERSION = "touches-arcs-logreg-v1"
+VERSION = "touches-arcs-logreg-serves-v2"
 
 FEATURES = (
     "log_jump",  # velocity change between the arcs, in units of the ball's speed
@@ -360,20 +360,32 @@ def detect(
         {int(k): np.array(v, np.float64) for k, v in players["frames"].items()} if players else None
     )
     where: list[dict[str, float]] = []
+    arcs = segment_arcs(x, y, fps, rallies)
     feats, times, rally = candidate_features(
-        x,
-        y,
-        fps,
-        rallies,
-        segment_arcs(x, y, fps, rallies),
-        frames,
-        float(players["fps"]) if players else 5.0,
-        where,
+        x, y, fps, rallies, arcs, frames, float(players["fps"]) if players else 5.0, where
     )
     model = model or default_model()
     scores = model.scores(feats)
+    found = {round(float(times[j]), 3): j for j in decode(times, scores, model.threshold)}
     touches = []
-    for j in decode(times, scores, model.threshold):
+    for t in fix_serves(x, y, fps, rallies, arcs, list(found)):
+        j = found.get(round(t, 3))
+        if j is None:  # a serve with no candidate: its place on the ball path
+            g = min(max(round(t * fps), 0), len(x) - 1)
+            ri = next((i for i, (a, e) in enumerate(rallies) if a - 0.5 <= t <= e + 0.5), -1)
+            touches.append(
+                {
+                    "t": round(t, 2),
+                    "rally": ri,
+                    "score": None,
+                    "x": None if np.isnan(x[g]) else round(float(x[g]) * 1000),
+                    "y": None if np.isnan(y[g]) else round(float(y[g]) * 1000),
+                    "track": -1,
+                    "side": None,
+                    "serve": True,
+                }
+            )
+            continue
         w = where[j]
         near = w["player_dist"] <= PLAYER_NEAR and w["track"] >= 0
         touches.append(
@@ -396,3 +408,62 @@ def default_model() -> TouchModel:
 
     text = resources.files("vball_ml").joinpath("touch_model.json").read_text(encoding="utf-8")
     return TouchModel.from_json(text)
+
+
+SERVE_SNAP_S = 0.6  # a found touch this close to where the serve should be is the serve
+SERVER_REPEAT_S = 1.5  # touches this soon after the serve, at the server's spot, are the serve
+SERVER_SPOT = 0.1  # "the server's spot": within this distance (frame fractions) of the serve
+SERVE_TRAVEL = 0.1  # a served ball travels at least this far on screen (width units)
+
+
+def fix_serves(
+    x: F64,
+    y: F64,
+    fps: float,
+    rallies: list[tuple[float, float]],
+    arcs: list[tuple[int, int, int]],
+    times: list[float],
+) -> list[float]:
+    """Every rally has exactly one serve, and nothing before it. Touch candidates are boundaries
+    between arcs, so a serve whose toss wasn't tracked had no candidate (HJSC G2S2 rally 2: the
+    first arc starts at the serve contact), and a tracked toss could add extra touches at the
+    server (owner's feedback, 2026-12-03). Per rally: the serve is where the first arc that
+    travels at least ``SERVE_TRAVEL`` starts (bounces before serving and the toss barely move);
+    touches before it are dropped, one is added if none is within ``SERVE_SNAP_S``, and others
+    within ``SERVER_REPEAT_S`` after it at the server's spot are merged into it."""
+    out: list[float] = []
+    seen = ~np.isnan(x)
+    for ri, (a, e) in enumerate(rallies):
+        mine = sorted(t for t in times if a - 0.5 <= t <= e + 0.5)
+        # the serve starts the first arc that travels (bounces and the toss barely move)
+        flight = None
+        for r, s0, f0 in arcs:
+            if r != ri:
+                continue
+            arc = _arc(x, y, s0, f0, fps)
+            d = arc.p_last - arc.p_first
+            if float(np.hypot(d[0] * ASPECT, d[1])) >= SERVE_TRAVEL:
+                flight = (s0, arc)
+                break
+        if flight is None:
+            out += mine
+            continue
+        serve_f, arc = flight
+        serve_t = serve_f / fps
+        sp = np.array([x[serve_f], y[serve_f]]) if seen[serve_f] else arc.p_first
+        near = [t for t in mine if abs(t - serve_t) <= SERVE_SNAP_S]
+        serve = min(near, key=lambda t: abs(t - serve_t)) if near else serve_t
+        kept = [serve]
+        for t in mine:
+            if t <= serve + 1e-6:
+                continue  # before the serve (bounces, the toss) or the serve itself
+            if t - serve <= SERVER_REPEAT_S:
+                g = round(t * fps)
+                win = [k for k in range(g - 3, g + 4) if 0 <= k < len(x) and seen[k]]
+                if win:
+                    k = min(win, key=lambda k: abs(k - g))
+                    if float(np.hypot(x[k] - sp[0], y[k] - sp[1])) < SERVER_SPOT:
+                        continue  # the server again: same touch
+            kept.append(t)
+        out += kept
+    return sorted(out)
