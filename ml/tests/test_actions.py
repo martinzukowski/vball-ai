@@ -68,3 +68,16 @@ def test_balltime_types_keep_full_names_and_drop_players() -> None:
         (11.5, "Serve"),
         (13.5, "Free Ball Sent"),
     ]
+
+
+def test_bundled_model_types_every_touch() -> None:
+    from vball_ml.actions import add_types
+
+    ball = {"fps": 30.0, "x": [500] * 90, "y": [400] * 90}
+    touches = [
+        {"t": 0.5, "rally": 0, "x": 500, "y": 400},
+        {"t": 1.5, "rally": 0, "x": 500, "y": 400},
+    ]
+    out = add_types(ball, touches)
+    assert [t["type"] in TYPES for t in out] == [True, True]
+    assert out[0]["type"] == "Serve"  # first touch of a rally

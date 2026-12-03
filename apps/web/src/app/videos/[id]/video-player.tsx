@@ -20,6 +20,14 @@ type Rallies = components["schemas"]["RalliesOut"];
 type Rally = components["schemas"]["RallyOut"];
 type Tab = "all" | "longest" | "starred";
 
+type Touch = { t: number; type?: string };
+
+// Balltime-style names, shortened where long (types are best guesses, see vball_ml.actions).
+const SHORT_TYPE: Record<string, string> = {
+  "Free Ball Sent": "Free ball",
+  "Free Ball Received": "Free ball rec.",
+};
+
 const POLL_MS = 4000;
 
 function describeDetector(detector: string): string {
@@ -78,7 +86,9 @@ export function VideoPlayer() {
   const [showBall, setShowBall] = useState(false);
   const [players, setPlayers] = useState<PlayerTracks | null>(null);
   const [showPlayers, setShowPlayers] = useState(false);
-  const [touches, setTouches] = useState<number[] | null>(null); // touch times (s), if found
+  // Ball touches, if found: time (s) and best-guess action type; who touched isn't shown yet.
+  const [touches, setTouches] = useState<Touch[] | null>(null);
+  const touchTimes = useMemo(() => touches?.map((x) => x.t) ?? null, [touches]);
   const [showTouches, setShowTouches] = useState(true);
   const [people, setPeople] = useState<People | null>(null);
   const [naming, setNaming] = useState(false);
@@ -134,7 +144,7 @@ export function VideoPlayer() {
       stale = true;
     };
   }, [id, data?.analysis?.run_id]);
-  // Ball touches (if found for this video): times only; who touched isn't reliable yet.
+  // Ball touches (if found for this video).
   useEffect(() => {
     let stale = false;
     void (async () => {
@@ -144,8 +154,8 @@ export function VideoPlayer() {
       if (!r.data || stale) return;
       const res = await fetch(r.data.url);
       if (!res.ok || stale) return;
-      const body = (await res.json()) as { touches: { t: number }[] };
-      setTouches(body.touches.map((x) => x.t).sort((a, b) => a - b));
+      const body = (await res.json()) as { touches: Touch[] };
+      setTouches([...body.touches].sort((a, b) => a.t - b.t));
     })();
     return () => {
       stale = true;
@@ -321,7 +331,7 @@ export function VideoPlayer() {
               ball={showBall ? ball : null}
               players={showPlayers ? players : null}
               names={names}
-              touches={showTouches ? touches : null}
+              touches={showTouches ? touchTimes : null}
             />
           ) : (
             <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-slate-900 text-slate-400">
@@ -422,7 +432,7 @@ export function VideoPlayer() {
             {shown.map((r) => {
               const active = selected?.id === r.id;
               const rallyTouches = (touches ?? []).filter(
-                (t) => t >= r.start_t - 0.5 && t <= r.end_t + 0.5,
+                (x) => x.t >= r.start_t - 0.5 && x.t <= r.end_t + 0.5,
               );
               return (
                 <li
@@ -467,20 +477,21 @@ export function VideoPlayer() {
                   </button>
                   {active && showTouches && rallyTouches.length > 0 && (
                     <div className="flex basis-full flex-wrap gap-1 pb-2">
-                      {rallyTouches.map((t, k) => (
+                      {rallyTouches.map((x, k) => (
                         <button
-                          key={t}
+                          key={x.t}
                           type="button"
                           onClick={() => {
                             const v = videoRef.current;
                             if (!v) return;
-                            v.currentTime = Math.max(r.start_t, t - 1);
+                            v.currentTime = Math.max(r.start_t, x.t - 1);
                             void v.play();
                           }}
-                          title={`Touch ${k + 1}: play from just before it`}
+                          title={`Touch ${k + 1}${x.type ? ` (${x.type}, best guess)` : ""}: play from just before it`}
                           className="rounded bg-white/20 px-1.5 py-0.5 text-[11px] tabular-nums hover:bg-white/35"
                         >
-                          {clock(t)}
+                          {clock(x.t)}
+                          {x.type && <span className="ml-1 font-medium">{SHORT_TYPE[x.type] ?? x.type}</span>}
                         </button>
                       ))}
                     </div>

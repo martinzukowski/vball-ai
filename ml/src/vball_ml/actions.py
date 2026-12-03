@@ -302,6 +302,30 @@ def align(truth: F64, found: F64, tol: float = 1.2, gap: float = 0.6) -> list[tu
     return pairs[::-1]
 
 
+def default_model() -> ActionModel:
+    """The model bundled with the package (action_model.json)."""
+    from importlib import resources
+
+    text = resources.files("vball_ml").joinpath("action_model.json").read_text(encoding="utf-8")
+    return ActionModel.from_json(text)
+
+
+def add_types(
+    ball: dict[str, Any], touches: list[dict[str, Any]], model: ActionModel | None = None
+) -> list[dict[str, Any]]:
+    """``touches`` (as vball_ml.touches.detect gives them) with a "type" each: the most likely
+    action type, from the ball's flight in and out and the rally grammar. Best guesses: on held-
+    out matches 49-80% right, errors mostly between neighbours (set/attack, attack/dig)."""
+    if not touches:
+        return touches
+    fps = float(ball["fps"])
+    x = np.array([np.nan if v is None else v / 1000 for v in ball["x"]], np.float64)
+    y = np.array([np.nan if v is None else v / 1000 for v in ball["y"]], np.float64)
+    feats, groups = touch_features(x, y, fps, touches)
+    kinds = (model or default_model()).label(feats, groups)
+    return [t | {"type": k} for t, k in zip(touches, kinds, strict=True)]
+
+
 def accuracy(pred: list[str], labels: list[str]) -> tuple[float, int]:
     pairs = [(p, t) for p, t in zip(pred, labels, strict=True) if t]
     return (sum(p == t for p, t in pairs) / max(len(pairs), 1)), len(pairs)

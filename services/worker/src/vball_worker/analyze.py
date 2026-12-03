@@ -269,6 +269,7 @@ def find_touches(
     and player boxes, saved as JSON. CPU only, a few seconds. Failures are logged, not raised
     (touches are extra)."""
     try:
+        from vball_ml.actions import add_types
         from vball_ml.touches import detect
 
         with ctx.stage("touches"):
@@ -279,7 +280,9 @@ def find_touches(
                 ppath = work / "players_for_touches.json"
                 storage.download(str(players_key), str(ppath))
                 players = json.loads(ppath.read_text())
-            out = detect(json.loads(bpath.read_text()), rallies, players)
+            ball = json.loads(bpath.read_text())
+            out = detect(ball, rallies, players)
+            out["touches"] = add_types(ball, out["touches"])  # serve / set / attack ... (guesses)
             path = work / "touches.json"
             path.write_text(json.dumps(out, separators=(",", ":")))
             storage.upload(str(path), out_key, "application/json")
