@@ -556,6 +556,26 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   order. Unsure touches are left out and counted by reason under the table. Rules of thumb, not
   tuned on any video; the API now sends the ball position with each moment. Owner to re-check
   Alan Song plus one other match. Clicking a player's name plays all their touches back to back.
+- **Stats measured against Balltime (2026-12-18)**: `python -m vball_ml.stats_eval DATA_DIR`
+  pairs each video folder (touches.json + players.json, as stored) with the Balltime reference it
+  agrees with best and reports touches / types / serving side / team / "ball at one of our
+  players" / counts per team and type. Data read from B2 with a read-only key (no database:
+  rallies come from the reference alignment). Results (stats-v1):
+  | Match | Touch F1 (P / R) | Types right | Serving side | Team per touch |
+  |---|---|---|---|---|
+  | HJSC G2S2 | 0.87 (0.85 / 0.90) | 83% | no "by" in reference | – |
+  | HJSC Caspian | 0.85 (0.83 / 0.88) | 67% | **30%** (40/40 decided) | **43%** (157/157) |
+  | TFC Carlos G1 S1 | 0.86 (0.84 / 0.87) | 74% | no "by" | – |
+  Serving side is worse than chance: the rule "ball goes up the frame = near side served" is
+  backwards for a low tripod (the near server's contact is near the TOP of the frame, y 30-250;
+  the far server's at y 330-460). On Caspian: that rule flipped 79% (26/33), "side of the player
+  the ball is at when served" 65% (22/34). Per-player rule step 1 (ball at exactly one player,
+  ours): Balltime's touches by us 21% "ours", 59% "crowded"; by the opponent 11% "ours" (false),
+  85% "crowded": the crowd check (anyone within 0.5 box heights) fires on most touches.
+  Only Caspian (in the bucket) has "by" labels; Big Chillin G2 S1 and TFC finals S2 have them in
+  ml/references but their videos aren't in the bucket. Next: per-video calibration of the serve
+  direction (sign set by the player-at-serve votes, so no camera assumption), and more matches
+  with "by" labels before trusting any team / per-player number.
 - Next: check stats against Balltime; owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
