@@ -995,6 +995,8 @@ class MomentOut(BaseModel):
     type: str | None  # best-guess action type
     team: Literal["near", "far"] | None  # near = us; None when the serving side is unknown
     track: int  # nearest tracked player, -1 if none
+    x: int | None = None  # ball position at the touch, thousandths of the frame
+    y: int | None = None
 
 
 class StatLineOut(BaseModel):

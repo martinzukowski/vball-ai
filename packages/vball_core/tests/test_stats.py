@@ -100,6 +100,7 @@ def test_compute_counts_teams_and_endings() -> None:
     assert near.rallies_served == 1
     attack = next(x for x in near.lines if x.key == "attack_end").moments[0]
     assert (attack.t, attack.rally, attack.track) == (7.0, 1, 7)
+    assert (attack.x, attack.y) == (500, 600)  # ball position kept for per-player checks
     assert s.rally_rows[0].ended_with == "Attack"
     assert s.rally_rows[0].ended_by == "near"
     assert s.avg_rally_s == round((10 + 10 + 5 + 5) / 4, 1)

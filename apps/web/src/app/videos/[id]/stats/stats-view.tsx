@@ -10,7 +10,7 @@ import { formatDuration } from "@/lib/format";
 
 import { type People, loadPeople, namesByTrack } from "../people";
 import type { PlayerTracks } from "../rally-video";
-import { type Moment, PLAYER_TYPES, playerRows } from "./player-stats";
+import { type LeftOut, type Moment, PLAYER_TYPES, type PlayerStats, playerStats } from "./player-stats";
 
 type Stats = components["schemas"]["StatsOut"];
 type Team = "near" | "far" | null;
@@ -78,20 +78,23 @@ export function StatsView() {
       if (stale || !pe.data) return;
       const loaded = await loadPeople(pe.data);
       if (!loaded.roster.people.length) return; // nobody named yet
+      let tracks: PlayerTracks = { fps: 5, frames: {} }; // none: every touch "no position"
       if (pl.data) {
         const res = await fetch(pl.data.url);
-        if (res.ok && !stale) setPlayers((await res.json()) as PlayerTracks);
+        if (res.ok) tracks = (await res.json()) as PlayerTracks;
       }
-      if (!stale) setPeople(loaded);
+      if (stale) return;
+      setPlayers(tracks);
+      setPeople(loaded);
     })();
     return () => {
       stale = true;
     };
   }, [id]);
 
-  const rows = useMemo(() => {
-    if (!stats || !people) return null;
-    return playerRows(stats.moments, namesByTrack(people, players?.frames));
+  const perPlayer = useMemo(() => {
+    if (!stats || !people || !players) return null;
+    return playerStats(stats.moments, namesByTrack(people, players.frames), players);
   }, [stats, people, players]);
 
   function play(t: number) {
@@ -232,7 +235,7 @@ export function StatsView() {
           </section>
 
           <PlayerTable
-            rows={rows}
+            perPlayer={perPlayer}
             hasPeople={people !== null}
             picked={picked}
             onPick={pick}
@@ -380,33 +383,58 @@ function Summary({ stats }: { stats: Stats }) {
   );
 }
 
+function LeftOutNote({ leftOut }: { leftOut: LeftOut }) {
+  const parts: [number, string][] = [
+    [leftOut.theirs, "the other team's by the play order"],
+    [leftOut.away, "the ball wasn't at anyone's body"],
+    [leftOut.crowded, "more than one player at the ball"],
+    [leftOut.notOurs, "a player not on our side"],
+    [leftOut.unnamed, "one of ours without a name"],
+    [leftOut.noBall, "no ball or player position"],
+  ];
+  const shown = parts.filter(([n]) => n > 0);
+  if (!shown.length) return null;
+  return (
+    <p className="px-3 pb-3 pt-2 text-xs text-slate-500">
+      Left out as unsure: {shown.map(([n, why]) => `${n} (${why})`).join(", ")}.
+    </p>
+  );
+}
+
 function PlayerTable({
-  rows,
+  perPlayer,
   hasPeople,
   picked,
   onPick,
 }: {
-  rows: ReturnType<typeof playerRows> | null;
+  perPlayer: PlayerStats | null;
   hasPeople: boolean;
   picked: Picked | null;
   onPick: (title: string, moments: Moment[]) => void;
 }) {
+  const rows = perPlayer?.rows ?? null;
   return (
     <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <div className="px-3 pt-2 text-sm font-medium">Our players (rough)</div>
-      {!hasPeople || !rows ? (
+      <div className="px-3 pt-2 text-sm font-medium">Our players</div>
+      {!hasPeople ? (
         <p className="px-3 pb-3 pt-1 text-sm text-slate-500">
           Name players on the video page (&quot;Name players&quot;) to see their touches here.
         </p>
+      ) : !perPlayer || !rows ? (
+        <p className="px-3 pb-3 pt-1 text-sm text-slate-500">Loading player positions…</p>
       ) : rows.length === 0 ? (
-        <p className="px-3 pb-3 pt-1 text-sm text-slate-500">
-          No touches matched to a named player yet.
-        </p>
+        <>
+          <p className="px-3 pt-1 text-sm text-slate-500">
+            No touches clearly by a named player.
+          </p>
+          <LeftOutNote leftOut={perPlayer.leftOut} />
+        </>
       ) : (
         <>
           <p className="px-3 pt-1 text-xs text-slate-500">
-            A touch counts for the named player nearest the ball on our side; that isn&apos;t
-            always who touched it. Click a name to watch all of their touches back to back.
+            Strict: a touch counts for a named player only when the ball is at their body (or
+            just above their head) at that moment and nobody else is close. Unsure touches are
+            left out rather than guessed. Click a name to watch all of their touches back to back.
           </p>
           <table className="mt-1 w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -461,6 +489,7 @@ function PlayerTable({
               ))}
             </tbody>
           </table>
+          <LeftOutNote leftOut={perPlayer.leftOut} />
         </>
       )}
     </section>

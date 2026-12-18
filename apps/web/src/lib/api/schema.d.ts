@@ -737,6 +737,10 @@ export interface components {
             track: number;
             /** Type */
             type: string | null;
+            /** X */
+            x?: number | null;
+            /** Y */
+            y?: number | null;
         };
         /** PartUrl */
         PartUrl: {

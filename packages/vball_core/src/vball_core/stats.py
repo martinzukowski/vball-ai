@@ -46,6 +46,8 @@ class Moment:
     type: str | None = None
     team: Team | None = None
     track: int = -1  # nearest tracked player (-1: none close enough)
+    x: int | None = None  # ball position at the touch, thousandths of the frame
+    y: int | None = None
 
 
 @dataclass
@@ -194,6 +196,8 @@ def compute(touches: Iterable[Mapping[str, Any]], rallies: Sequence[RallySpan]) 
                 type=t.get("type") if t.get("type") in TYPES else None,
                 team=team,
                 track=int(t.get("track", -1) if t.get("track") is not None else -1),
+                x=None if t.get("x") is None else round(float(t["x"])),
+                y=None if t.get("y") is None else round(float(t["y"])),
             )
             for t, team in zip(ts, teams, strict=True)
         ]

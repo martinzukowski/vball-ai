@@ -547,6 +547,15 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   keys): next is to compare the serve-side rule and team counts with Balltime's "by" on the 4
   labelled matches, then point winner / score (M17). Verified: unit tests (engine, per-player
   table), mypy, ruff, web typecheck/lint/tests/build.
+- **Stricter per-player touches (2026-12-18)**: owner checked his own touches on Alan Song: 1 of
+  13 credited to him was his (the name grid finds him well; the touch-to-player step was the
+  problem). The per-player table now counts a touch for a named player only when the ball is at
+  their box (within 0.2 box heights, or up to 0.6 above the head and at most 0.25 widths beside
+  it, for hands-up touches) at that moment, with boxes slid between their 5 fps samples as on the
+  video page; nobody else within 0.5; that box on our side; not the other team's touch by the play
+  order. Unsure touches are left out and counted by reason under the table. Rules of thumb, not
+  tuned on any video; the API now sends the ball position with each moment. Owner to re-check
+  Alan Song plus one other match. Clicking a player's name plays all their touches back to back.
 - Next: check stats against Balltime; owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
