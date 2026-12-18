@@ -428,6 +428,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/videos/{video_id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stats
+         * @description Statistics of the video's rallies (with edits) and the active analysis's touches: counts
+         *     per team and action type, each with the moments it was counted from; 404 without touches.
+         */
+        get: operations["getStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/videos/{video_id}/touches": {
         parameters: {
             query?: never;
@@ -704,6 +725,19 @@ export interface components {
             /** Quota Storage Bytes */
             quota_storage_bytes: number;
         };
+        /** MomentOut */
+        MomentOut: {
+            /** Rally */
+            rally: number;
+            /** T */
+            t: number;
+            /** Team */
+            team: ("near" | "far") | null;
+            /** Track */
+            track: number;
+            /** Type */
+            type: string | null;
+        };
         /** PartUrl */
         PartUrl: {
             /** Part Number */
@@ -806,6 +840,28 @@ export interface components {
             /** Start T */
             start_t: number;
         };
+        /** RallyRowOut */
+        RallyRowOut: {
+            /** End T */
+            end_t: number;
+            /** Ended By */
+            ended_by: ("near" | "far") | null;
+            /** Ended With */
+            ended_with: string | null;
+            /** Number */
+            number: number;
+            /** Served By */
+            served_by: ("near" | "far") | null;
+            /**
+             * Side How
+             * @enum {string}
+             */
+            side_how: "serve direction" | "serve height" | "unknown";
+            /** Start T */
+            start_t: number;
+            /** Touches */
+            touches: number;
+        };
         /** Readiness */
         Readiness: {
             /** Checks */
@@ -886,12 +942,62 @@ export interface components {
             /** Tracks */
             tracks: number[];
         };
+        /** StatLineOut */
+        StatLineOut: {
+            /** Count */
+            count: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Moments */
+            moments: components["schemas"]["MomentOut"][];
+        };
+        /**
+         * StatsOut
+         * @description Match statistics from the found touches (vball_core.stats; heuristics, not measured).
+         */
+        StatsOut: {
+            /** Avg Rally S */
+            avg_rally_s: number | null;
+            /** Avg Touches */
+            avg_touches: number | null;
+            /** Moments */
+            moments: components["schemas"]["MomentOut"][];
+            /** Rallies */
+            rallies: number;
+            /** Rally Rows */
+            rally_rows: components["schemas"]["RallyRowOut"][];
+            /** Rally Time S */
+            rally_time_s: number;
+            /** Serves Found */
+            serves_found: number;
+            /** Sides Known */
+            sides_known: number;
+            /** Teams */
+            teams: components["schemas"]["TeamStatsOut"][];
+            /** Touches */
+            touches: number;
+            /** Touches Version */
+            touches_version?: string | null;
+            /** Version */
+            version: string;
+        };
         /** StorageUsage */
         StorageUsage: {
             /** Cap Bytes */
             cap_bytes: number;
             /** Used Bytes */
             used_bytes: number;
+        };
+        /** TeamStatsOut */
+        TeamStatsOut: {
+            /** Lines */
+            lines: components["schemas"]["StatLineOut"][];
+            /** Rallies Served */
+            rallies_served: number;
+            /** Team */
+            team: ("near" | "far") | null;
         };
         /**
          * TouchAction
@@ -1741,6 +1847,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsOut"];
+                };
             };
             /** @description Validation Error */
             422: {

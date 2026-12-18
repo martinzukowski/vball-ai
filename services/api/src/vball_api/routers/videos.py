@@ -18,14 +18,14 @@ from typing import Annotated, Any, Literal
 
 from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Connection, case, func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from vball_api.deps import CurrentUser, DbSession, ensure_owner
 from vball_api.wake import WakeWorker
-from vball_core import jobs, pipelines
+from vball_core import jobs, pipelines, stats
 from vball_core.db.enums import ExportStatus, JobErrorCode, JobKind, JobState, VideoStatus
 from vball_core.db.models import (
     AnalysisRun,
@@ -986,6 +986,90 @@ async def get_ball_touches(
     if not key:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no touches for this video")
     return BallTrackUrl(url=await to_thread.run_sync(storage.presign_get, str(key), 3600, None))
+
+
+class MomentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    t: float
+    rally: int
+    type: str | None  # best-guess action type
+    team: Literal["near", "far"] | None  # near = us; None when the serving side is unknown
+    track: int  # nearest tracked player, -1 if none
+
+
+class StatLineOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    key: str
+    label: str
+    count: int
+    moments: list[MomentOut]
+
+
+class TeamStatsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    team: Literal["near", "far"] | None
+    lines: list[StatLineOut]
+    rallies_served: int
+
+
+class RallyRowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    number: int
+    start_t: float
+    end_t: float
+    touches: int
+    served_by: Literal["near", "far"] | None
+    side_how: Literal["serve direction", "serve height", "unknown"]
+    ended_with: str | None
+    ended_by: Literal["near", "far"] | None
+
+
+class StatsOut(BaseModel):
+    """Match statistics from the found touches (vball_core.stats; heuristics, not measured)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    version: str
+    touches_version: str | None = None
+    rallies: int
+    rally_time_s: float
+    avg_rally_s: float | None
+    avg_touches: float | None
+    touches: int
+    serves_found: int
+    sides_known: int
+    teams: list[TeamStatsOut]
+    rally_rows: list[RallyRowOut]
+    moments: list[MomentOut]
+
+
+@router.get("/{video_id}/stats", response_model=StatsOut, operation_id="getStats")
+async def get_stats(
+    video_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage
+) -> StatsOut:
+    """Statistics of the video's rallies (with edits) and the active analysis's touches: counts
+    per team and action type, each with the moments it was counted from; 404 without touches."""
+    rallies = await get_rallies(video_id, user, db)
+    params = await db.scalar(
+        select(AnalysisRun.params).where(AnalysisRun.video_id == video_id, AnalysisRun.is_active)
+    )
+    await db.commit()  # release the row lock taken by load_owned
+    key = (params or {}).get("touches_key")
+    if not key:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no touches for this video")
+
+    def load() -> dict[str, Any]:
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "touches.json")
+            storage.download(str(key), path)
+            with open(path, encoding="utf-8") as f:
+                data: dict[str, Any] = json.load(f)
+        return data
+
+    data = await to_thread.run_sync(load)
+    spans = [stats.RallySpan(r.number, r.start_t, r.end_t) for r in rallies.rallies]
+    out = StatsOut.model_validate(stats.compute(data.get("touches") or [], spans))
+    out.touches_version = data.get("version")
+    return out
 
 
 class PeopleOut(BaseModel):

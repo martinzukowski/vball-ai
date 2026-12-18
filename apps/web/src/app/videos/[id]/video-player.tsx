@@ -313,6 +313,11 @@ export function VideoPlayer() {
             {naming ? "Close names" : "Name players"}
           </button>
         )}
+        {touches && touches.length > 0 && (
+          <Link href={`/videos/${id}/stats`} className="text-sm text-blue-700 hover:underline">
+            Stats
+          </Link>
+        )}
         <Link href="/videos" className="text-sm text-slate-500 hover:underline">
           All videos
         </Link>

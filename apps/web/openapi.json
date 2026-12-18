@@ -476,6 +476,57 @@
         "title": "Me",
         "type": "object"
       },
+      "MomentOut": {
+        "properties": {
+          "rally": {
+            "title": "Rally",
+            "type": "integer"
+          },
+          "t": {
+            "title": "T",
+            "type": "number"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "enum": [
+                  "near",
+                  "far"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "track": {
+            "title": "Track",
+            "type": "integer"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "t",
+          "rally",
+          "type",
+          "team",
+          "track"
+        ],
+        "title": "MomentOut",
+        "type": "object"
+      },
       "PartUrl": {
         "properties": {
           "part_number": {
@@ -826,6 +877,88 @@
         "title": "RallyOut",
         "type": "object"
       },
+      "RallyRowOut": {
+        "properties": {
+          "end_t": {
+            "title": "End T",
+            "type": "number"
+          },
+          "ended_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "near",
+                  "far"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended By"
+          },
+          "ended_with": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended With"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "served_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "near",
+                  "far"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served By"
+          },
+          "side_how": {
+            "enum": [
+              "serve direction",
+              "serve height",
+              "unknown"
+            ],
+            "title": "Side How",
+            "type": "string"
+          },
+          "start_t": {
+            "title": "Start T",
+            "type": "number"
+          },
+          "touches": {
+            "title": "Touches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "start_t",
+          "end_t",
+          "touches",
+          "served_by",
+          "side_how",
+          "ended_with",
+          "ended_by"
+        ],
+        "title": "RallyRowOut",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "checks": {
@@ -1033,6 +1166,135 @@
         "title": "RosterPerson",
         "type": "object"
       },
+      "StatLineOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "moments": {
+            "items": {
+              "$ref": "#/components/schemas/MomentOut"
+            },
+            "title": "Moments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "count",
+          "moments"
+        ],
+        "title": "StatLineOut",
+        "type": "object"
+      },
+      "StatsOut": {
+        "description": "Match statistics from the found touches (vball_core.stats; heuristics, not measured).",
+        "properties": {
+          "avg_rally_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Rally S"
+          },
+          "avg_touches": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Touches"
+          },
+          "moments": {
+            "items": {
+              "$ref": "#/components/schemas/MomentOut"
+            },
+            "title": "Moments",
+            "type": "array"
+          },
+          "rallies": {
+            "title": "Rallies",
+            "type": "integer"
+          },
+          "rally_rows": {
+            "items": {
+              "$ref": "#/components/schemas/RallyRowOut"
+            },
+            "title": "Rally Rows",
+            "type": "array"
+          },
+          "rally_time_s": {
+            "title": "Rally Time S",
+            "type": "number"
+          },
+          "serves_found": {
+            "title": "Serves Found",
+            "type": "integer"
+          },
+          "sides_known": {
+            "title": "Sides Known",
+            "type": "integer"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/TeamStatsOut"
+            },
+            "title": "Teams",
+            "type": "array"
+          },
+          "touches": {
+            "title": "Touches",
+            "type": "integer"
+          },
+          "touches_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Touches Version"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "rallies",
+          "rally_time_s",
+          "avg_rally_s",
+          "avg_touches",
+          "touches",
+          "serves_found",
+          "sides_known",
+          "teams",
+          "rally_rows",
+          "moments"
+        ],
+        "title": "StatsOut",
+        "type": "object"
+      },
       "StorageUsage": {
         "properties": {
           "cap_bytes": {
@@ -1049,6 +1311,43 @@
           "cap_bytes"
         ],
         "title": "StorageUsage",
+        "type": "object"
+      },
+      "TeamStatsOut": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/StatLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "rallies_served": {
+            "title": "Rallies Served",
+            "type": "integer"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "enum": [
+                  "near",
+                  "far"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          }
+        },
+        "required": [
+          "team",
+          "lines",
+          "rallies_served"
+        ],
+        "title": "TeamStatsOut",
         "type": "object"
       },
       "TouchAction": {
@@ -2516,6 +2815,55 @@
           }
         ],
         "summary": "Save Roster",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{video_id}/stats": {
+      "get": {
+        "description": "Statistics of the video's rallies (with edits) and the active analysis's touches: counts\nper team and action type, each with the moments it was counted from; 404 without touches.",
+        "operationId": "getStats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Stats",
         "tags": [
           "videos"
         ]

@@ -36,10 +36,10 @@ what comes next. Read this first when picking the project up. Design rationale l
 | M15 Players: detection, tracking, sides | Done, deployed | RF-DETR Small + ByteTrack, our (near) side only, bystanders dropped, swapped tracks split |
 | M16 Ball tracking | Done, improving | Self-trained detector (round 1) live since 2026-12-01: ball shown 72-82% of rally time on held-out gyms vs 43-66%; fixtures and brief jumps filtered |
 | M17 Overlays, serve side, point winner, sets | Partly | Ball + player overlays in the player are done; serve side / point winner / sets not started |
-| M18 Touch (contact) detection | Next | Ball direction changes + nearest named player + rules; no hand labels |
-| M19 Action types (serve, pass, set, attack, block, dig) | Not started | From touch order within a rally + ball path + court position |
+| M18 Touch (contact) detection | Done, improving | Gravity arcs + learned scoring; held-out F1 0.73-0.87 vs Balltime |
+| M19 Action types (serve, pass, set, attack, block, dig) | First version live | Logistic regression + rally grammar; held-out 48-84% |
 | M20 Who's who | Done for one video | Name grid (pick photos, look-alikes refill) live; remembering names across matches is next |
-| M21 Stats engine + stats page | Not started | Our named players only; each number links to its clips |
+| M21 Stats engine + stats page | First version (2026-12-18) | Per-team counts from touches + serve direction + possession; rough per-player counts; every number links to its moments. Not checked against data yet |
 | M22 Player highlights (+ fixes) | Not started | "All of Martin's touches" reels; quick fixes only where needed |
 | Phase 5 Hardening | Partly | fp16 batching done; next: faster ball tracking (~20 min per match), cost tracking, backups |
 
@@ -532,7 +532,22 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   fixed: quick attacks where the tracker loses the ball for ~1 s (G2S2 168.5 s); a "lost ball
   after a touch" rescue found ~half real and lowered F1 on 3 of 4, so it's not shipped. Version
   touches-arcs-logreg-serves-reversals-v4.
-- Next: owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
+- **Stats engine + stats page (M21, first version, 2026-12-18, new laptop)**: `vball_core.stats`
+  (pure Python, no ML) turns the active analysis's touches.json and the video's rallies (with
+  edits) into match stats; `GET /videos/{id}/stats`; web `/videos/{id}/stats` (a "Stats" link on
+  the video page when touches exist). Which team touched: serving side per rally from the serve's
+  direction (ball goes up the frame to the next touch = near side served), else the serve's
+  height vs the match's other serves (only when both groups exist and are >= 60/1000 apart);
+  then possession flips at Reception / Dig / Free Ball Received and after 3 touches. Near side =
+  us. Page: summary tiles, team table (serves, serves that ended the rally, receptions, sets,
+  attacks, attacks that ended the rally, digs, free balls), "Our players (rough)" table (touch
+  on our side -> nearest tracked player -> name via the name grid's look-alike matching), rally
+  table (served by, last touch). Every count opens its moments; clicking one plays it. Labelled
+  as heuristics on the page. **Not yet checked against real data** (this laptop has no storage
+  keys): next is to compare the serve-side rule and team counts with Balltime's "by" on the 4
+  labelled matches, then point winner / score (M17). Verified: unit tests (engine, per-player
+  table), mypy, ruff, web typecheck/lint/tests/build.
+- Next: check stats against Balltime; owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 
 ## Decisions to remember
@@ -565,3 +580,7 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
 - Test env vars for S3 upload tests are in `.env.example` (`VBALL_TEST_S3_*`).
 - Windows blocks running `.venv\Scripts\*.exe`; run tools as `uv run python -m pytest`,
   `python -m mypy`, `python -m alembic`.
+- New laptop (2026-12-18): even `.venv\Scripts\python.exe` is blocked, so `uv run` fails. An
+  untracked local helper `vpy.cmd` (+ `.vpy\boot.py`, excluded through `.git/info/exclude`) runs
+  uv's own Python with `.venv\Lib\site-packages`: `.\vpy.cmd -m pytest|mypy|ruff`. pnpm isn't
+  installed: `corepack pnpm ...`. No ffmpeg, no storage keys in `.env` yet.

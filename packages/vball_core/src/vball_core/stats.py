@@ -1,0 +1,255 @@
+"""Match statistics (M21, first version) from the touches the worker found.
+
+Input: the video's rallies (as the site shows them, edits applied) and touches.json
+(vball_ml.touches.detect + vball_ml.actions.add_types: time, ball position, best-guess type,
+nearest tracked player). Nothing here is learned; every rule is a heuristic and the page says so.
+
+Which team touched the ball (no reliable per-touch side exists yet):
+1. Serving side per rally from the serve's direction: the ball moves up the screen (away from the
+   camera) when the near side serves, so the next touch is higher in the frame. When that can't
+   be read, the serve's own height in the frame is compared with the match's other serves.
+2. Possession then follows the rally: the ball changes sides at each Reception, Dig or Free Ball
+   Received, and after three touches by one team.
+The near side is "us" (the camera is behind our team, as the player tracking assumes).
+
+Every number keeps the moments it was counted from, so the page can link each one to video.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from statistics import mean
+from typing import Any, Literal
+
+VERSION = "stats-v1"
+
+Team = Literal["near", "far"]
+TYPES = ("Serve", "Reception", "Set", "Attack", "Dig", "Free Ball Sent", "Free Ball Received")
+RECEIVING = frozenset({"Reception", "Dig", "Free Ball Received"})  # ball just crossed the net
+MAX_TOUCHES = 3  # per side before the ball must cross
+SERVE_DY = 30  # thousandths of the frame: smaller serve->next-touch moves don't decide the side
+RALLY_PAD = 0.5  # s: touches this close outside a rally still belong to it
+
+
+@dataclass(frozen=True)
+class RallySpan:
+    number: int  # 1-based, as on the video page
+    start_t: float
+    end_t: float
+
+
+@dataclass
+class Moment:
+    t: float  # seconds into the video
+    rally: int  # rally number (1-based)
+    type: str | None = None
+    team: Team | None = None
+    track: int = -1  # nearest tracked player (-1: none close enough)
+
+
+@dataclass
+class StatLine:
+    key: str
+    label: str
+    moments: list[Moment] = field(default_factory=list)
+
+    @property
+    def count(self) -> int:
+        return len(self.moments)
+
+
+@dataclass
+class TeamStats:
+    team: Team | None  # None: touches in rallies whose serving side couldn't be read
+    lines: list[StatLine]
+    rallies_served: int
+
+
+@dataclass
+class RallyRow:
+    number: int
+    start_t: float
+    end_t: float
+    touches: int
+    served_by: Team | None
+    side_how: Literal["serve direction", "serve height", "unknown"]
+    ended_with: str | None  # type of the last touch
+    ended_by: Team | None
+
+
+@dataclass
+class MatchStats:
+    version: str
+    rallies: int
+    rally_time_s: float
+    avg_rally_s: float | None
+    avg_touches: float | None
+    touches: int
+    serves_found: int  # rallies whose serve was found
+    sides_known: int  # rallies whose serving side could be read
+    teams: list[TeamStats]
+    rally_rows: list[RallyRow]
+    moments: list[Moment]  # every touch with its rally, type and team
+
+
+def _f(v: Any) -> float | None:
+    return None if v is None else float(v)
+
+
+def by_rally(
+    touches: Iterable[Mapping[str, Any]], rallies: Sequence[RallySpan]
+) -> dict[int, list[Mapping[str, Any]]]:
+    """Touches grouped by the rally they fall in (by time; touches outside rallies dropped)."""
+    out: dict[int, list[Mapping[str, Any]]] = {r.number: [] for r in rallies}
+    for t in sorted(touches, key=lambda x: float(x["t"])):
+        tt = float(t["t"])
+        for r in rallies:
+            if r.start_t - RALLY_PAD <= tt <= r.end_t + RALLY_PAD:
+                out[r.number].append(t)
+                break
+    return out
+
+
+def _serve(ts: Sequence[Mapping[str, Any]]) -> int | None:
+    """Index of the rally's serve: the first touch if it is typed (or flagged) as a serve."""
+    if ts and (ts[0].get("type") == "Serve" or ts[0].get("serve")):
+        return 0
+    return None
+
+
+def serve_direction(ts: Sequence[Mapping[str, Any]]) -> Team | None:
+    """Serving side from the ball moving away from (up the frame) or towards the camera."""
+    i = _serve(ts)
+    if i is None or i + 1 >= len(ts):
+        return None
+    y0, y1 = _f(ts[i].get("y")), _f(ts[i + 1].get("y"))
+    if y0 is None or y1 is None or abs(y1 - y0) < SERVE_DY:
+        return None
+    return "near" if y1 < y0 else "far"
+
+
+def possession(ts: Sequence[Mapping[str, Any]], served_by: Team | None) -> list[Team | None]:
+    """Team of each touch of a rally, starting from the serving team (all None if unknown)."""
+    if served_by is None or _serve(ts) is None:
+        return [None] * len(ts)
+    other: dict[Team, Team] = {"near": "far", "far": "near"}
+    team: Team = served_by
+    run = 0
+    out: list[Team | None] = []
+    for k, t in enumerate(ts):
+        if k > 0 and (t.get("type") in RECEIVING or run >= MAX_TOUCHES):
+            team = other[team]
+            run = 0
+        out.append(team)
+        run += 1
+    return out
+
+
+LINES: tuple[tuple[str, str, str | None], ...] = (
+    # key, label, touch type counted (None: computed below)
+    ("serve", "Serves", "Serve"),
+    ("serve_end", "Serves that ended the rally (ace or serve error)", None),
+    ("reception", "Receptions", "Reception"),
+    ("set", "Sets", "Set"),
+    ("attack", "Attacks", "Attack"),
+    ("attack_end", "Attacks that ended the rally (kill or attack error)", None),
+    ("dig", "Digs", "Dig"),
+    ("free_sent", "Free balls sent", "Free Ball Sent"),
+    ("free_received", "Free balls received", "Free Ball Received"),
+)
+
+
+def compute(touches: Iterable[Mapping[str, Any]], rallies: Sequence[RallySpan]) -> MatchStats:
+    groups = by_rally(touches, rallies)
+    # Serving side: direction first; then the serve's height against the match's other serves.
+    side: dict[int, Team | None] = {n: serve_direction(ts) for n, ts in groups.items()}
+    how: dict[int, Literal["serve direction", "serve height", "unknown"]] = {
+        n: "serve direction" if s else "unknown" for n, s in side.items()
+    }
+    heights: dict[Team, list[float]] = {"near": [], "far": []}
+    for n, s in side.items():
+        y = _f(groups[n][0].get("y")) if s else None
+        if s and y is not None:
+            heights[s].append(y)
+    if heights["near"] and heights["far"]:
+        near_y, far_y = mean(heights["near"]), mean(heights["far"])
+        if near_y - far_y >= 2 * SERVE_DY:  # the two groups are clearly apart in the frame
+            cut = (near_y + far_y) / 2
+            for n, ts in groups.items():
+                y = _f(ts[0].get("y")) if ts and _serve(ts) is not None else None
+                if side[n] is None and y is not None:
+                    side[n] = "near" if y >= cut else "far"
+                    how[n] = "serve height"
+
+    moments: list[Moment] = []
+    rows: list[RallyRow] = []
+    for r in rallies:
+        ts = groups[r.number]
+        teams = possession(ts, side[r.number])
+        ms = [
+            Moment(
+                t=float(t["t"]),
+                rally=r.number,
+                type=t.get("type") if t.get("type") in TYPES else None,
+                team=team,
+                track=int(t.get("track", -1) if t.get("track") is not None else -1),
+            )
+            for t, team in zip(ts, teams, strict=True)
+        ]
+        moments.extend(ms)
+        rows.append(
+            RallyRow(
+                number=r.number,
+                start_t=r.start_t,
+                end_t=r.end_t,
+                touches=len(ms),
+                served_by=side[r.number] if _serve(ts) is not None else None,
+                side_how=how[r.number] if _serve(ts) is not None else "unknown",
+                ended_with=ms[-1].type if ms else None,
+                ended_by=ms[-1].team if ms else None,
+            )
+        )
+
+    last: dict[int, Moment] = {}
+    for m in moments:
+        last[m.rally] = m  # moments are in time order, so the last one per rally wins
+    teams_out: list[TeamStats] = []
+    for team in ("near", "far", None):
+        mine = [m for m in moments if m.team == team]
+        if team is None and not mine:
+            continue
+        lines: list[StatLine] = []
+        for key, label, kind in LINES:
+            if kind is not None:
+                picked = [m for m in mine if m.type == kind]
+            elif key == "serve_end":
+                picked = [m for m in mine if m.type == "Serve" and last.get(m.rally) is m]
+            else:  # attack_end
+                picked = [m for m in mine if m.type == "Attack" and last.get(m.rally) is m]
+            lines.append(StatLine(key, label, picked))
+        teams_out.append(
+            TeamStats(
+                team=team,
+                lines=lines,
+                rallies_served=sum(1 for row in rows if row.served_by == team)
+                if team is not None
+                else 0,
+            )
+        )
+
+    lengths = [r.end_t - r.start_t for r in rallies]
+    counts = [row.touches for row in rows if row.touches]
+    return MatchStats(
+        version=VERSION,
+        rallies=len(rallies),
+        rally_time_s=round(sum(lengths), 1),
+        avg_rally_s=round(mean(lengths), 1) if lengths else None,
+        avg_touches=round(mean(counts), 1) if counts else None,
+        touches=len(moments),
+        serves_found=sum(1 for n in groups if _serve(groups[n]) is not None),
+        sides_known=sum(1 for row in rows if row.served_by is not None),
+        teams=teams_out,
+        rally_rows=rows,
+        moments=moments,
+    )
