@@ -1,7 +1,7 @@
 import type { components } from "@/lib/api/schema";
 
 import { type Frames, boxesAt, samplesByTrack } from "../boxes";
-import type { Named } from "../people";
+import { type Named, labelBoxes } from "../people";
 
 export type Moment = components["schemas"]["MomentOut"];
 
@@ -66,8 +66,9 @@ export function toucher(
 
 /** Our named players' touches, counted only when it's clear who touched the ball: the ball is
  *  at one player's body at that moment (boxes slide between their 5 fps samples, as drawn on the
- *  video page), nobody else is close, that player is on our side and has a name. Touches it
- *  can't be sure of are left out and counted by reason. */
+ *  video page), nobody else is close, and the video page would label that box with a name at
+ *  that moment (named people are ours, as on the video page). Touches it can't be sure of are
+ *  left out and counted by reason. */
 export function playerStats(
   moments: Moment[],
   names: Map<number, Named>,
@@ -95,19 +96,18 @@ export function playerStats(
       leftOut[hit.why]++;
       continue;
     }
-    if (hit.box[4] < 0.5) {
-      leftOut.notOurs++;
+    // The name shown on that box on the video page: names are look-alike candidates, and each
+    // name goes only to the best candidate on screen (labelBoxes), never to every look-alike.
+    const name = labelBoxes(boxes, names)[boxes.indexOf(hit.box)];
+    if (!name) {
+      if (hit.box[4] < 0.5) leftOut.notOurs++;
+      else leftOut.unnamed++;
       continue;
     }
-    const named = names.get(hit.box[5]);
-    if (!named) {
-      leftOut.unnamed++;
-      continue;
-    }
-    let row = rows.get(named.name);
+    let row = rows.get(name);
     if (!row) {
-      row = { name: named.name, total: [], byType: {} };
-      rows.set(named.name, row);
+      row = { name, total: [], byType: {} };
+      rows.set(name, row);
     }
     row.total.push(m);
     if (m.type) (row.byType[m.type] ??= []).push(m);

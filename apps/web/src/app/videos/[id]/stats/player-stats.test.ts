@@ -36,10 +36,7 @@ describe("where / toucher", () => {
 });
 
 describe("playerStats", () => {
-  const names = new Map([
-    [1, { name: "Martin", score: 2 }],
-    [3, { name: "Opponent look-alike", score: 0.5 }],
-  ]);
+  const names = new Map([[1, { name: "Martin", score: 2 }]]);
   const players = { fps: 5, frames: { "10": [ME, MATE, OPP], "11": [ME, MATE, OPP] } };
 
   it("counts only touches at a named player of ours, and says why others were left out", () => {
@@ -68,5 +65,23 @@ describe("playerStats", () => {
       notOurs: 1,
       unnamed: 1,
     });
+  });
+
+  it("gives a name only to the best look-alike on screen, as the video page labels it", () => {
+    // The opponent is a weaker look-alike of Martin (as teammates in the same kit can be):
+    // while Martin is on screen, the name is his, so a touch at the look-alike isn't Martin's.
+    const lookAlike = new Map([
+      [1, { name: "Martin", score: 2 }],
+      [3, { name: "Martin", score: 0.05 }],
+    ]);
+    const { rows, leftOut } = playerStats(
+      [m(2.0, "Attack", "near", 120, 140), m(2.0, "Set", "near", 500, 500)],
+      lookAlike,
+      players,
+    );
+    expect(rows.map((r) => [r.name, r.total.map((x) => x.type)])).toEqual([
+      ["Martin", ["Set"]],
+    ]);
+    expect(leftOut.notOurs).toBe(1);
   });
 });
