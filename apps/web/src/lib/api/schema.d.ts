@@ -860,7 +860,7 @@ export interface components {
              * Side How
              * @enum {string}
              */
-            side_how: "serve direction" | "serve height" | "unknown";
+            side_how: "serve direction" | "server position" | "serve height" | "unknown";
             /** Start T */
             start_t: number;
             /** Touches */
@@ -974,6 +974,10 @@ export interface components {
             rally_rows: components["schemas"]["RallyRowOut"][];
             /** Rally Time S */
             rally_time_s: number;
+            /** Serve Up Side */
+            serve_up_side?: ("near" | "far") | null;
+            /** Serve Votes */
+            serve_votes?: number[];
             /** Serves Found */
             serves_found: number;
             /** Sides Known */

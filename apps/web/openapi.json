@@ -953,6 +953,7 @@
           "side_how": {
             "enum": [
               "serve direction",
+              "server position",
               "serve height",
               "unknown"
             ],
@@ -1265,6 +1266,28 @@
           "rally_time_s": {
             "title": "Rally Time S",
             "type": "number"
+          },
+          "serve_up_side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "near",
+                  "far"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serve Up Side"
+          },
+          "serve_votes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Serve Votes",
+            "type": "array"
           },
           "serves_found": {
             "title": "Serves Found",

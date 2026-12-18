@@ -1,16 +1,23 @@
-"""Match statistics (M21, first version) from the touches the worker found.
+"""Match statistics (M21) from the touches the worker found.
 
 Input: the video's rallies (as the site shows them, edits applied) and touches.json
 (vball_ml.touches.detect + vball_ml.actions.add_types: time, ball position, best-guess type,
 nearest tracked player). Nothing here is learned; every rule is a heuristic and the page says so.
 
 Which team touched the ball (no reliable per-touch side exists yet):
-1. Serving side per rally from the serve's direction: the ball moves up the screen (away from the
-   camera) when the near side serves, so the next touch is higher in the frame. When that can't
-   be read, the serve's own height in the frame is compared with the match's other serves.
+1. Serving side per rally. The serve moves the ball up or down the frame, but which way means
+   "near side served" depends on the camera: from a low tripod the near server hits the ball near
+   the top of the frame and it comes DOWN to the far court; from a high camera it goes UP. So
+   each video works it out for itself: in rallies where the server can be seen (the ball at a
+   tracked player's hands at the serve, whose side the player tracking knows), the serve's
+   direction is compared with that player's side, and the direction that agrees most decides
+   for the whole video (only when clearly better than chance). A rally whose direction can't be
+   read uses the server's side, then the serve's height against the match's other serves.
 2. Possession then follows the rally: the ball changes sides at each Reception, Dig or Free Ball
    Received, and after three touches by one team.
 The near side is "us" (the camera is behind our team, as the player tracking assumes).
+Measured with vball_ml.stats_eval (stats-v1, fixed "up = near": serving side 30% right on HJSC
+Caspian, the one stored match whose Balltime list says who served).
 
 Every number keeps the moments it was counted from, so the page can link each one to video.
 """
@@ -22,14 +29,24 @@ from dataclasses import dataclass, field
 from statistics import mean
 from typing import Any, Literal
 
-VERSION = "stats-v1"
+VERSION = "stats-v2"
 
 Team = Literal["near", "far"]
+Move = Literal["up", "down"]
+SideHow = Literal["serve direction", "server position", "serve height", "unknown"]
 TYPES = ("Serve", "Reception", "Set", "Attack", "Dig", "Free Ball Sent", "Free Ball Received")
 RECEIVING = frozenset({"Reception", "Dig", "Free Ball Received"})  # ball just crossed the net
 MAX_TOUCHES = 3  # per side before the ball must cross
 SERVE_DY = 30  # thousandths of the frame: smaller serve->next-touch moves don't decide the side
 RALLY_PAD = 0.5  # s: touches this close outside a rally still belong to it
+# The server: a player box whose x-range (widened by half its width each side) holds the ball and
+# whose top is between half a box height above the ball and 2 box heights below it.
+SERVER_SIDE_SLACK = 0.5
+SERVER_ABOVE = (-0.5, 2.0)
+# The video's serve direction is trusted only with this many more agreeing than disagreeing
+# rallies, and at least this share agreeing.
+CALIBRATE_MARGIN = 3
+CALIBRATE_SHARE = 0.6
 
 
 @dataclass(frozen=True)
@@ -75,7 +92,7 @@ class RallyRow:
     end_t: float
     touches: int
     served_by: Team | None
-    side_how: Literal["serve direction", "serve height", "unknown"]
+    side_how: SideHow
     ended_with: str | None  # type of the last touch
     ended_by: Team | None
 
@@ -93,6 +110,10 @@ class MatchStats:
     teams: list[TeamStats]
     rally_rows: list[RallyRow]
     moments: list[Moment]  # every touch with its rally, type and team
+    # This video's serve direction: which side serves move the ball up the frame (None: not
+    # worked out), and how many rallies' server positions agreed / disagreed.
+    serve_up_side: Team | None = None
+    serve_votes: tuple[int, int] = (0, 0)
 
 
 def _f(v: Any) -> float | None:
@@ -120,15 +141,69 @@ def _serve(ts: Sequence[Mapping[str, Any]]) -> int | None:
     return None
 
 
-def serve_direction(ts: Sequence[Mapping[str, Any]]) -> Team | None:
-    """Serving side from the ball moving away from (up the frame) or towards the camera."""
+def serve_move(ts: Sequence[Mapping[str, Any]]) -> Move | None:
+    """Which way the serve sends the ball in the frame: "up" when the next touch is higher."""
     i = _serve(ts)
     if i is None or i + 1 >= len(ts):
         return None
     y0, y1 = _f(ts[i].get("y")), _f(ts[i + 1].get("y"))
     if y0 is None or y1 is None or abs(y1 - y0) < SERVE_DY:
         return None
-    return "near" if y1 < y0 else "far"
+    return "up" if y1 < y0 else "down"
+
+
+def _boxes(players: Mapping[str, Any], t: float) -> list[Sequence[float]]:
+    """Player boxes [x0, y0, x1, y1, ours, track] at the 5 fps sample nearest to t."""
+    frames = players.get("frames") or {}
+    f = round(t * float(players.get("fps") or 5))
+    for g in (f, f - 1, f + 1):
+        if frames.get(str(g)):
+            return list(frames[str(g)])
+    return []
+
+
+def server_side(ts: Sequence[Mapping[str, Any]], players: Mapping[str, Any] | None) -> Team | None:
+    """Side of the player the ball is at when served (hands above the head), by the player
+    tracking's near/far side of that box; None if no such player is seen."""
+    i = _serve(ts)
+    if i is None or players is None:
+        return None
+    x, y = _f(ts[i].get("x")), _f(ts[i].get("y"))
+    if x is None or y is None:
+        return None
+    best: tuple[float, Team] | None = None
+    lo, hi = SERVER_ABOVE
+    for b in _boxes(players, float(ts[i]["t"])):
+        w, h = b[2] - b[0], max(b[3] - b[1], 1.0)
+        if not b[0] - SERVER_SIDE_SLACK * w <= x <= b[2] + SERVER_SIDE_SLACK * w:
+            continue
+        above = (b[1] - y) / h
+        if lo <= above <= hi:
+            score = abs(above - 0.5)  # hands are about half a box above the top of the head
+            if best is None or score < best[0]:
+                best = (score, "near" if b[4] >= 0.5 else "far")
+    return best[1] if best else None
+
+
+def calibrate(
+    moves: Mapping[int, Move | None], servers: Mapping[int, Team | None]
+) -> tuple[Team | None, int, int]:
+    """Which side's serves move the ball up the frame in this video, from the rallies where both
+    the serve's direction and the server's side are known: (side or None, agree, disagree)."""
+    up_near = up_far = 0
+    for n, mv in moves.items():
+        sv = servers.get(n)
+        if mv is None or sv is None:
+            continue
+        if (mv == "up") == (sv == "near"):
+            up_near += 1
+        else:
+            up_far += 1
+    total = up_near + up_far
+    agree, disagree = max(up_near, up_far), min(up_near, up_far)
+    if agree - disagree < CALIBRATE_MARGIN or agree < CALIBRATE_SHARE * total:
+        return None, agree, disagree
+    return ("near" if up_near > up_far else "far"), agree, disagree
 
 
 def possession(ts: Sequence[Mapping[str, Any]], served_by: Team | None) -> list[Team | None]:
@@ -162,13 +237,31 @@ LINES: tuple[tuple[str, str, str | None], ...] = (
 )
 
 
-def compute(touches: Iterable[Mapping[str, Any]], rallies: Sequence[RallySpan]) -> MatchStats:
+def compute(
+    touches: Iterable[Mapping[str, Any]],
+    rallies: Sequence[RallySpan],
+    players: Mapping[str, Any] | None = None,
+) -> MatchStats:
+    """Stats of one video. ``players``: its players.json (boxes with the near/far side), which
+    lets the video work out its own serve direction; without it serving sides stay unknown
+    unless a rally's serve height can be compared (it never can without a direction)."""
     groups = by_rally(touches, rallies)
-    # Serving side: direction first; then the serve's height against the match's other serves.
-    side: dict[int, Team | None] = {n: serve_direction(ts) for n, ts in groups.items()}
-    how: dict[int, Literal["serve direction", "serve height", "unknown"]] = {
-        n: "serve direction" if s else "unknown" for n, s in side.items()
-    }
+    # Serving side: this video's serve direction, worked out from the visible servers.
+    moves = {n: serve_move(ts) for n, ts in groups.items()}
+    servers = {n: server_side(ts, players) for n, ts in groups.items()}
+    up_side, agree, disagree = calibrate(moves, servers)
+    other: dict[Team, Team] = {"near": "far", "far": "near"}
+    side: dict[int, Team | None] = {}
+    how: dict[int, SideHow] = {}
+    for n in groups:
+        mv, sv = moves[n], servers[n]
+        if up_side is not None and mv is not None:
+            side[n], how[n] = (up_side if mv == "up" else other[up_side]), "serve direction"
+        elif sv is not None:
+            side[n], how[n] = sv, "server position"
+        else:
+            side[n], how[n] = None, "unknown"
+    # Then the serve's height in the frame against the match's other serves (either way up).
     heights: dict[Team, list[float]] = {"near": [], "far": []}
     for n, s in side.items():
         y = _f(groups[n][0].get("y")) if s else None
@@ -176,12 +269,12 @@ def compute(touches: Iterable[Mapping[str, Any]], rallies: Sequence[RallySpan]) 
             heights[s].append(y)
     if heights["near"] and heights["far"]:
         near_y, far_y = mean(heights["near"]), mean(heights["far"])
-        if near_y - far_y >= 2 * SERVE_DY:  # the two groups are clearly apart in the frame
+        if abs(near_y - far_y) >= 2 * SERVE_DY:  # the two groups are clearly apart in the frame
             cut = (near_y + far_y) / 2
             for n, ts in groups.items():
                 y = _f(ts[0].get("y")) if ts and _serve(ts) is not None else None
                 if side[n] is None and y is not None:
-                    side[n] = "near" if y >= cut else "far"
+                    side[n] = "near" if (y >= cut) == (near_y > far_y) else "far"
                     how[n] = "serve height"
 
     moments: list[Moment] = []
@@ -256,4 +349,6 @@ def compute(touches: Iterable[Mapping[str, Any]], rallies: Sequence[RallySpan]) 
         teams=teams_out,
         rally_rows=rows,
         moments=moments,
+        serve_up_side=up_side,
+        serve_votes=(agree, disagree),
     )

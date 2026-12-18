@@ -109,7 +109,7 @@ def evaluate(video: Path, actions: list[Action], alignment: list[dict[str, Any]]
         RallySpan(int(r["rally"]), float(r["start"]), float(r["end"]))
         for r in sorted(alignment, key=lambda r: float(r["start"]))
     ]
-    stats = compute(touches, spans)
+    stats = compute(touches, spans, players)
     ours = sorted(stats.moments, key=lambda m: m.t)
     truth_t = np.array([a.t for a in actions])
     found_t = np.array([m.t for m in ours])
@@ -141,6 +141,7 @@ def evaluate(video: Path, actions: list[Action], alignment: list[dict[str, Any]]
     p, r = res["touches"]["precision"], res["touches"]["recall"]
     res["touches"]["f1"] = 2 * p * r / (p + r) if p + r else 0.0
     res["types"] = sum(1 for i, j in pairs if ours[j].type == actions[i].kind), len(pairs)
+    res["serve_direction"] = {"up_side": stats.serve_up_side, "votes": list(stats.serve_votes)}
 
     # Serving side: Balltime's serve "by" per rally vs ours.
     serve_by = {a.rally: a.team for a in actions if a.kind == "Serve" and a.team}
@@ -225,6 +226,11 @@ def main() -> None:
             f"  ({t['ours']} ours / {t['balltime']} Balltime)"
         )
         print(f"types     right {pct(*r['types'])} of matched touches")
+        sd = r["serve_direction"]
+        print(
+            f"serve direction: {sd['up_side'] or 'not worked out'} side's serves go up the frame"
+            f" (server votes {sd['votes'][0]} agree / {sd['votes'][1]} disagree)"
+        )
         s, tm = r["serve_side"], r["team"]
         if s["with_reference"]:
             print(

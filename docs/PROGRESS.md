@@ -576,6 +576,21 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   ml/references but their videos aren't in the bucket. Next: per-video calibration of the serve
   direction (sign set by the player-at-serve votes, so no camera assumption), and more matches
   with "by" labels before trusting any team / per-player number.
+- **Serve direction per video (stats-v2, 2026-12-18)**: no camera assumption. Rallies where the
+  server is visible (ball half a box height above a tracked player at the serve, within half a
+  width beside them) vote with that player's near/far side; the serve's up/down direction that
+  agrees most decides for the whole video (>= 3 more agreeing than disagreeing and >= 60%).
+  Rallies whose direction can't be read use their server's side, then the serve height (either
+  way up). The API now also reads players.json for /stats. Measured with stats_eval:
+  | Match | Direction worked out (votes) | Serving side right | Team per touch right |
+  |---|---|---|---|
+  | HJSC Caspian | far side's serves go up (19 / 9) | 30% -> **75%** (30/40) | 43% -> **61%** (95/157) |
+  | HJSC G2 S2 | far side's serves go up (20 / 8) | no "by" | no "by" |
+  | TFC Carlos G1 S1 | far side's serves go up (21 / 9) | no "by" | no "by" |
+  All three (low tripods) worked out the same direction independently. Remaining team errors
+  come mostly from wrong action types (67% right on Caspian) chaining through possession, and
+  from rallies whose first found touch isn't the serve. Per-player step 1 unchanged ("crowded"
+  on most touches): next after types.
 - Next: check stats against Balltime; owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 

@@ -1021,7 +1021,7 @@ class RallyRowOut(BaseModel):
     end_t: float
     touches: int
     served_by: Literal["near", "far"] | None
-    side_how: Literal["serve direction", "serve height", "unknown"]
+    side_how: Literal["serve direction", "server position", "serve height", "unknown"]
     ended_with: str | None
     ended_by: Literal["near", "far"] | None
 
@@ -1042,6 +1042,8 @@ class StatsOut(BaseModel):
     teams: list[TeamStatsOut]
     rally_rows: list[RallyRowOut]
     moments: list[MomentOut]
+    serve_up_side: Literal["near", "far"] | None = None  # this video's serve direction
+    serve_votes: list[int] = Field(default_factory=lambda: [0, 0])  # servers agreeing, disagreeing
 
 
 @router.get("/{video_id}/stats", response_model=StatsOut, operation_id="getStats")
@@ -1056,20 +1058,23 @@ async def get_stats(
     )
     await db.commit()  # release the row lock taken by load_owned
     key = (params or {}).get("touches_key")
+    players_key = (params or {}).get("players_key")
     if not key:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no touches for this video")
 
-    def load() -> dict[str, Any]:
+    def load(k: str) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "touches.json")
-            storage.download(str(key), path)
+            path = os.path.join(d, "data.json")
+            storage.download(k, path)
             with open(path, encoding="utf-8") as f:
                 data: dict[str, Any] = json.load(f)
         return data
 
-    data = await to_thread.run_sync(load)
+    data = await to_thread.run_sync(load, str(key))
+    # Player boxes let the video work out its own serve direction (see vball_core.stats).
+    players = await to_thread.run_sync(load, str(players_key)) if players_key else None
     spans = [stats.RallySpan(r.number, r.start_t, r.end_t) for r in rallies.rallies]
-    out = StatsOut.model_validate(stats.compute(data.get("touches") or [], spans))
+    out = StatsOut.model_validate(stats.compute(data.get("touches") or [], spans, players))
     out.touches_version = data.get("version")
     return out
 
