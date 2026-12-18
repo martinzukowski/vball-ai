@@ -18,6 +18,12 @@ type Team = "near" | "far" | null;
 const TEAM_NAME: Record<string, string> = { near: "Us", far: "Them", none: "Side unknown" };
 const teamName = (t: Team | undefined) => (t === undefined ? "" : TEAM_NAME[t ?? "none"]);
 const LEAD_IN_S = 1.5; // play from a little before the moment
+const CLIP_AFTER_S = 2; // ...to a little after it, then on to the next one in "Play all"
+const SHORT_TYPE: Record<string, string> = {
+  Reception: "Rec.",
+  "Free Ball Sent": "Free ball",
+  "Free Ball Received": "Free ball rec.",
+};
 
 type Picked = { title: string; moments: Moment[] };
 
@@ -96,9 +102,53 @@ export function StatsView() {
     v.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
+  // Reel: play the picked moments back to back (each from just before to just after it).
+  const [reel, setReel] = useState<number | null>(null);
+  const reelRef = useRef<{ i: number | null; moments: Moment[] }>({ i: null, moments: [] });
+  useEffect(() => {
+    reelRef.current = { i: reel, moments: picked?.moments ?? [] };
+  }, [reel, picked]);
+
+  function playReel(i: number) {
+    const ms = picked?.moments ?? [];
+    if (i < 0 || i >= ms.length) return setReel(null);
+    reelRef.current = { i, moments: ms }; // before the seek's timeupdate
+    setReel(i);
+    play(ms[i].t);
+  }
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const onTime = () => {
+      const { i, moments } = reelRef.current;
+      if (i === null || !moments[i]) return;
+      const t = moments[i].t;
+      const now = v.currentTime;
+      if (now < t - LEAD_IN_S - 1 || now > t + CLIP_AFTER_S + 2) {
+        setReel(null); // the user scrubbed elsewhere: stop following the reel
+      } else if (now >= t + CLIP_AFTER_S) {
+        const next = i + 1;
+        if (next >= moments.length) {
+          v.pause();
+          setReel(null);
+        } else {
+          reelRef.current = { i: next, moments };
+          setReel(next);
+          v.currentTime = Math.max(0, moments[next].t - LEAD_IN_S);
+        }
+      }
+    };
+    v.addEventListener("timeupdate", onTime);
+    return () => v.removeEventListener("timeupdate", onTime);
+  }, [src]);
+
   function pick(title: string, moments: Moment[]) {
-    setPicked({ title, moments });
-    if (moments.length) play(moments[0].t);
+    const sorted = [...moments].sort((a, b) => a.t - b.t);
+    setPicked({ title, moments: sorted });
+    reelRef.current = { i: sorted.length ? 0 : null, moments: sorted };
+    setReel(sorted.length ? 0 : null);
+    if (sorted.length) play(sorted[0].t);
   }
 
   if (error) {
@@ -209,28 +259,67 @@ export function StatsView() {
                 <span className="font-medium">
                   {picked.title} · {picked.moments.length}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setPicked(null)}
-                  className="text-slate-500 hover:underline"
-                >
-                  Close
-                </button>
+                <div className="flex items-center gap-3">
+                  {picked.moments.length > 0 &&
+                    (reel === null ? (
+                      <button
+                        type="button"
+                        onClick={() => playReel(0)}
+                        className="text-blue-700 hover:underline dark:text-blue-400"
+                      >
+                        Play all
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReel(null);
+                          videoRef.current?.pause();
+                        }}
+                        className="text-blue-700 hover:underline dark:text-blue-400"
+                      >
+                        Stop
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPicked(null);
+                      setReel(null);
+                    }}
+                    className="text-slate-500 hover:underline"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
+              {reel !== null && picked.moments[reel] && (
+                <p className="mb-2 text-slate-600 dark:text-slate-400">
+                  Playing {reel + 1} of {picked.moments.length} · rally {picked.moments[reel].rally}
+                  {picked.moments[reel].type && ` · ${picked.moments[reel].type} (best guess)`}
+                </p>
+              )}
               {picked.moments.length === 0 ? (
                 <p className="text-slate-500">None found.</p>
               ) : (
                 <div className="flex max-h-64 flex-wrap gap-1.5 overflow-y-auto">
-                  {picked.moments.map((m) => (
+                  {picked.moments.map((m, i) => (
                     <button
                       key={`${m.t}-${m.rally}`}
                       type="button"
-                      onClick={() => play(m.t)}
-                      title={`Rally ${m.rally}${m.type ? ` · ${m.type} (best guess)` : ""}`}
-                      className="rounded-md bg-slate-100 px-2 py-1 tabular-nums hover:bg-blue-100 dark:bg-slate-800 dark:hover:bg-blue-900"
+                      onClick={() => playReel(i)}
+                      title={`Rally ${m.rally}${m.type ? ` · ${m.type} (best guess)` : ""}: play from here`}
+                      className={`rounded-md px-2 py-1 tabular-nums ${
+                        reel === i
+                          ? "bg-blue-600 text-white"
+                          : "bg-slate-100 hover:bg-blue-100 dark:bg-slate-800 dark:hover:bg-blue-900"
+                      }`}
                     >
                       {formatDuration(m.t)}
-                      <span className="ml-1 text-xs text-slate-500">R{m.rally}</span>
+                      <span className={`ml-1 text-xs ${reel === i ? "text-blue-100" : "text-slate-500"}`}>
+                        R{m.rally}
+                        {m.type && ` · ${SHORT_TYPE[m.type] ?? m.type}`}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -317,7 +406,7 @@ function PlayerTable({
         <>
           <p className="px-3 pt-1 text-xs text-slate-500">
             A touch counts for the named player nearest the ball on our side; that isn&apos;t
-            always who touched it.
+            always who touched it. Click a name to watch all of their touches back to back.
           </p>
           <table className="mt-1 w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -334,7 +423,20 @@ function PlayerTable({
             <tbody>
               {rows.map((r) => (
                 <tr key={r.name} className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="px-3 py-1.5">{r.name}</td>
+                  <td className="px-3 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onPick(`${r.name} · all touches`, r.total)}
+                      title={`Watch all ${r.total.length} touches counted for ${r.name}`}
+                      className={`font-medium hover:underline ${
+                        picked?.title === `${r.name} · all touches`
+                          ? "text-blue-700 dark:text-blue-400"
+                          : ""
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  </td>
                   {PLAYER_TYPES.map((t) => {
                     const title = `${r.name} · ${t}`;
                     const ms = r.byType[t] ?? [];
