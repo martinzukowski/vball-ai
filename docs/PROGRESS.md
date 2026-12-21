@@ -591,6 +591,20 @@ Speed next: ingest on the GPU box (NVENC) or decode once for proxy + embeddings.
   come mostly from wrong action types (67% right on Caspian) chaining through possession, and
   from rallies whose first found touch isn't the serve. Per-player step 1 unchanged ("crowded"
   on most touches): next after types.
+- **Action types: label-order bug fixed, model retrained (2026-12-21)**: reading a Balltime list
+  sorted (time, name), so a serve and its reception in the same whole second came out as
+  Reception, Serve: the type model was trained and judged on swapped serve/reception labels
+  (most "Serve<->Reception" errors). Fixed (sort by time only, keep the list's order) in
+  vball_ml.actions and vball_ml.touches. Retrained on the three stored matches with aligned
+  references (alan_song has no alignment file in the repo, so it dropped out). Leave-one-match-
+  out type accuracy: G2S2 83 -> 94%, Caspian 77 -> 82%, Carlos G1 S1 72 -> 81% (mean 77 -> 86%).
+  Tried and dropped (worse held out): player-box features (75.7%), a "before the serve" class
+  (76.5%). Type inference moved to `vball_core.action_types` (numpy, now an API dependency);
+  `GET /stats` re-types the stored touches with the bundled model, so a retrained model reaches
+  the site without reprocessing videos (the video page still shows the worker's stored types
+  until the worker is redeployed). stats_eval `--types held-out` (default) judges each match with
+  a model trained on the others: Caspian team per touch 61% -> **70%** (110/157), serving side
+  75%. Remaining: per-player "crowded" rule, missed/extra serves, attack/set confusion.
 - Next: check stats against Balltime; owner feedback on names; WASB self-training round 2 (labels from the new detector); faster ball job (~20 min/match); names
   across matches; touch detection + stats for our named players (no manual labelling).
 

@@ -11,6 +11,7 @@ dependencies = [
     "alembic>=1.15",
     "structlog>=25.1",
     "boto3>=1.38",
+    "numpy>=2.0",  # action types (vball_core.action_types), also used by the API's stats
 ]
 
 [build-system]

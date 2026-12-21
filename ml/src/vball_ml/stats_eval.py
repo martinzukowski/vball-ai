@@ -27,7 +27,9 @@ from typing import Any
 
 import numpy as np
 
+from vball_core.action_types import ActionModel, add_types, default_model
 from vball_core.stats import RallySpan, compute
+from vball_ml.actions import fit, load
 from vball_ml.touches import match
 
 TOL = 1.0  # s: a touch matches a Balltime action this close
@@ -102,9 +104,18 @@ def pct(a: int, b: int) -> str:
     return f"{100 * a / b:.0f}% ({a}/{b})" if b else "-"
 
 
-def evaluate(video: Path, actions: list[Action], alignment: list[dict[str, Any]]) -> dict[str, Any]:
+def evaluate(
+    video: Path,
+    actions: list[Action],
+    alignment: list[dict[str, Any]],
+    model: ActionModel | None = None,
+) -> dict[str, Any]:
+    """``model``: re-type the stored touches with it (as the API does with the bundled model);
+    None keeps the types stored by the worker."""
     touches = json.loads((video / "touches.json").read_text())["touches"]
     players = json.loads((video / "players.json").read_text())
+    if model is not None:
+        touches = add_types(json.loads((video / "ball.json").read_text()), touches, model)
     spans = [
         RallySpan(int(r["rally"]), float(r["start"]), float(r["end"]))
         for r in sorted(alignment, key=lambda r: float(r["start"]))
@@ -207,17 +218,53 @@ def pair_videos(data: Path, refs: Path) -> list[tuple[Path, str, float]]:
     return out
 
 
+def _spec(video: Path, name: str, refs: Path) -> dict[str, Any]:
+    """vball_ml.actions manifest entry for a paired video (rallies from the reference)."""
+    alignment = json.loads((refs / f"{name}.balltime.json").read_text())
+    rallies = [[float(r["start"]), float(r["end"])] for r in alignment]
+    return {
+        "name": name,
+        "ball": str(video / "ball.json"),
+        "players": str(video / "players.json"),
+        "rallies": sorted(rallies),
+        "actions": str(refs / f"{name}.balltime_actions.txt"),
+        "alignment": alignment,
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("data", type=Path)
     ap.add_argument("--refs", type=Path, default=Path("ml/references"))
     ap.add_argument("--json", type=Path, help="also write the results here")
+    ap.add_argument(
+        "--types",
+        choices=("stored", "bundled", "held-out"),
+        default="held-out",
+        help="action types: as the worker stored them; re-typed with the bundled model (what the "
+        "site shows, but in-sample for matches it was trained on); or re-typed with a model "
+        "trained on the other paired matches only (honest)",
+    )
     args = ap.parse_args()
     results = {}
-    for video, name, f1 in pair_videos(args.data, args.refs):
+    paired = pair_videos(args.data, args.refs)
+    specs = {name: _spec(video, name, args.refs) for video, name, _ in paired}
+    loaded = {name: load(s) for name, s in specs.items()} if args.types == "held-out" else {}
+    for video, name, f1 in paired:
         alignment = json.loads((args.refs / f"{name}.balltime.json").read_text())
         actions = read_actions((args.refs / f"{name}.balltime_actions.txt").read_text(), alignment)
-        r = evaluate(video, actions, alignment)
+        model: ActionModel | None = None
+        if args.types == "bundled":
+            model = default_model()
+        elif args.types == "held-out":
+            rest = [m for n, m in loaded.items() if n != name]
+            model = fit(
+                np.concatenate([m["feats"] for m in rest]),
+                [lab for m in rest for lab in m["labels"]],
+                [s for m in rest for s in m["sequences"]],
+                [m["name"] for m in rest],
+            )
+        r = evaluate(video, actions, alignment, model)
         results[name] = r | {"video": video.name}
         t = r["touches"]
         print(f"\n== {name} (video {video.name[:8]}, pairing F1 {f1:.2f})")

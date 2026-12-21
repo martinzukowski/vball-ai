@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from vball_api.deps import CurrentUser, DbSession, ensure_owner
 from vball_api.wake import WakeWorker
-from vball_core import jobs, pipelines, stats
+from vball_core import action_types, jobs, pipelines, stats
 from vball_core.db.enums import ExportStatus, JobErrorCode, JobKind, JobState, VideoStatus
 from vball_core.db.models import (
     AnalysisRun,
@@ -1032,6 +1032,7 @@ class StatsOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     version: str
     touches_version: str | None = None
+    types_version: str | None = None  # action-type model used (None: the worker's types)
     rallies: int
     rally_time_s: float
     avg_rally_s: float | None
@@ -1073,9 +1074,20 @@ async def get_stats(
     data = await to_thread.run_sync(load, str(key))
     # Player boxes let the video work out its own serve direction (see vball_core.stats).
     players = await to_thread.run_sync(load, str(players_key)) if players_key else None
+    touches: list[dict[str, Any]] = data.get("touches") or []
+    ball_key = (params or {}).get("ball_key")
+    types_version = None
+    if ball_key and touches:
+        # Type the touches with the newest bundled model, not the one the worker had when the
+        # video was processed (types improve without processing videos again).
+        ball = await to_thread.run_sync(load, str(ball_key))
+        model = action_types.default_model()
+        touches = await to_thread.run_sync(action_types.add_types, ball, touches, model)
+        types_version = model.version or None
     spans = [stats.RallySpan(r.number, r.start_t, r.end_t) for r in rallies.rallies]
-    out = StatsOut.model_validate(stats.compute(data.get("touches") or [], spans, players))
+    out = StatsOut.model_validate(stats.compute(touches, spans, players))
     out.touches_version = data.get("version")
+    out.types_version = types_version
     return out
 
 

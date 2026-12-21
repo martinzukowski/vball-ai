@@ -988,6 +988,8 @@ export interface components {
             touches: number;
             /** Touches Version */
             touches_version?: string | null;
+            /** Types Version */
+            types_version?: string | null;
             /** Version */
             version: string;
         };

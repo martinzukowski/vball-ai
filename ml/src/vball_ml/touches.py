@@ -384,7 +384,7 @@ def balltime_actions(text: str, alignment: list[dict[str, Any]]) -> list[tuple[f
         mm, ss = mmss.split(":")
         t = float(r["start"]) + int(mm) * 60 + int(ss) + 0.5 - float(r["cut_start"])
         out.append((t, kind))
-    return sorted(out)
+    return sorted(out, key=lambda a: a[0])  # keep the list's order within a second
 
 
 PLAYER_NEAR = 1.0  # a touch is credited to a player box within one box height of the ball

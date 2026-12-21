@@ -269,7 +269,7 @@ def find_touches(
     and player boxes, saved as JSON. CPU only, a few seconds. Failures are logged, not raised
     (touches are extra)."""
     try:
-        from vball_ml.actions import add_types
+        from vball_core.action_types import add_types
         from vball_ml.touches import detect
 
         with ctx.stage("touches"):

@@ -1319,6 +1319,17 @@
             ],
             "title": "Touches Version"
           },
+          "types_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Types Version"
+          },
           "version": {
             "title": "Version",
             "type": "string"
