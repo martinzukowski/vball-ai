@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 resolution-markers = [
     "sys_platform != 'darwin'",
@@ -1795,6 +1795,7 @@ source = { editable = "packages/vball_core" }
 dependencies = [
     { name = "alembic" },
     { name = "boto3" },
+    { name = "numpy" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -1806,6 +1807,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.15" },
     { name = "boto3", specifier = ">=1.38" },
+    { name = "numpy", specifier = ">=2.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pydantic-settings", specifier = ">=2.8" },
